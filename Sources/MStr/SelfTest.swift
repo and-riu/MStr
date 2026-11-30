@@ -10,6 +10,7 @@ enum SelfTest {
             print(cond ? "  ok   \(what)" : "  FAIL \(what)")
             if !cond { ok = false }
         }
+        let settingsBefore = UserDefaults.standard.object(forKey: "keepAcrossMaps") as? Bool
 
         print("Parser")
         let cases: [(String, Int64, Double, Int)] = [
@@ -33,7 +34,7 @@ enum SelfTest {
 
         print("Tracker")
         let t = MainActor.assumeIsolated { () -> (Int64, Bool, Bool, Int64) in
-            let tr = Tracker()
+            let tr = Tracker(defaults: scratchDefaults)
             let t0 = Date()
             tr.update(ExpReading(level: 33, exp: 138_000, pct: 99.52), seen: "", now: t0)
             tr.toggle()
@@ -49,7 +50,7 @@ enum SelfTest {
         check(t.1, "pauses itself after 15 s without EXP")
         check(t.2 && t.3 == 1566, "carries on at the next EXP (\(t.3), expected 1566)")
         let noise = MainActor.assumeIsolated { () -> Int64 in
-            let tr = Tracker()
+            let tr = Tracker(defaults: scratchDefaults)
             let t0 = Date()
             tr.update(ExpReading(level: 33, exp: 55813, pct: 40.25), seen: "", now: t0)
             tr.toggle()
@@ -59,7 +60,7 @@ enum SelfTest {
             return tr.gained
         }
         let pot = MainActor.assumeIsolated { () -> (Int, Int64, Int64) in
-            let tr = Tracker()
+            let tr = Tracker(defaults: scratchDefaults)
             let t0 = Date()
             func bar(_ meat: Int, _ lemon: Int) -> [PotionReader.Slot] {
                 [PotionReader.Slot(index: 2, item: "Meat", price: 80, count: meat),
@@ -82,7 +83,7 @@ enum SelfTest {
         check(pot.2 == 186, "mesos gained 33,100 − 32,914 = 186 (\(pot.2))")
         let runs = MainActor.assumeIsolated { () -> [String] in
             var logged: [Run] = []
-            let tr = Tracker()
+            let tr = Tracker(defaults: scratchDefaults)
             tr.keepAcrossMaps = false
             tr.onRunFinished = { logged.append($0) }
             let t0 = Date()
@@ -110,7 +111,7 @@ enum SelfTest {
               "runs: logged per map, numbers restart on a new map, towns and short runs skipped, across maps as one (\(runs))")
         let partyRun = MainActor.assumeIsolated { () -> Int? in
             var logged: [Run] = []
-            let tr = Tracker()
+            let tr = Tracker(defaults: scratchDefaults)
             tr.onRunFinished = { logged.append($0) }
             let t0 = Date()
             func look(_ n: Int?) -> PartyReader.Look { PartyReader.Look(count: n, why: n == nil ? .unclear : .ok, scale: 2, gone: 0) }
@@ -225,12 +226,22 @@ enum SelfTest {
                 }
             }
         }
+        check(UserDefaults.standard.object(forKey: "keepAcrossMaps") as? Bool == settingsBefore,
+              "the self-test leaves the app's real settings as they were")
         print(ok ? "All good." : "Some checks failed.")
         return ok
     }
 }
 
 extension SelfTest {
+    /// Settings for the trackers made by the self-test, so it never changes the app's own.
+    static let scratchDefaults: UserDefaults = {
+        let name = "io.github.and-riu.MStr.selftest"
+        let d = UserDefaults(suiteName: name)!
+        d.removePersistentDomain(forName: name)
+        return d
+    }()
+
     /// The potion table: in the app bundle, or Resources/ next to the project when run from the build folder.
     static var potionTableURL: URL? { resourceURL("potion_table", "json") }
 

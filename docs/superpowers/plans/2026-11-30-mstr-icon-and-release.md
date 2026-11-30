@@ -6,7 +6,7 @@
 
 **Architecture:** SwiftPM executable packaged by `build.sh`; the icon is generated once by a Python script into `Resources/AppIcon.icns`; a `--release` mode of `build.sh` makes the DMG; a small `Migration.swift` moves the old data folder and settings on first launch.
 
-**Tech Stack:** Swift 6 toolchain (Swift 5 mode), SwiftPM, Pillow (venv `~/.venvs/galera-planos`), `iconutil`, `hdiutil`, `codesign`, `gh`.
+**Tech Stack:** Swift 6 toolchain (Swift 5 mode), SwiftPM, Pillow, `iconutil`, `hdiutil`, `codesign`, `gh`.
 
 **Spec:** `docs/superpowers/specs/2026-11-30-icon-and-release-design.md`
 
@@ -15,7 +15,7 @@
 - Release: arm64 only, ad hoc signature (`codesign --sign -`), file `MStr-0.1.0.dmg`.
 - Local build (`./build.sh`, `--install`) keeps the Apple Development signature.
 - No personal email anywhere in the published repo or binary: commits use the GitHub noreply address.
-- Repo creation, push and release only after Andrés's explicit "yes".
+- Repo creation, push and release only after the owner's explicit "yes".
 
 ## Review Focus
 - First launch with old data present: runs.json from `Maple EXP` must appear in MStr's log, nothing lost (Task 1 test).
@@ -40,7 +40,7 @@
 
 ### Task 2: Icon
 
-**Files:** Create `tools/make_icon.py`, `Resources/AppIcon.icns`, `Resources/icon_source.png` (copy of MST.png); Modify `Info.plist` (`CFBundleIconFile` = `AppIcon`).
+**Files:** Create `tools/make_icon.py`, `Resources/AppIcon.icns`, `Resources/icon_source.png` (the source image); Modify `Info.plist` (`CFBundleIconFile` = `AppIcon`).
 
 - [ ] `make_icon.py <src> <out.icns>`: sample block centres (10 px) → 32×32 sprite; for each iconset size draw a dark grey (#2b2b2e → #1c1c1e) rounded square at the macOS grid (824/1024 body, radius 185/1024), sprite scaled with nearest neighbour to an integer multiple filling ~70 % of the body, centred; `iconutil -c icns`.
 - [ ] Verify: `iconutil` exits 0; `sips -g pixelWidth Resources/AppIcon.icns` → 1024; look at the 1024 PNG.
@@ -61,6 +61,6 @@
 
 - [ ] `git config user.email <id>+and-riu@users.noreply.github.com` (id from `gh api user --jq .id`), `user.name and-riu`; rewrite all commits' author and committer (`git rebase --root --exec 'git commit --amend --no-edit --reset-author'`).
 - [ ] Verify: `git log --format='%ae %ce' | sort -u` shows only the noreply address.
-- [ ] Ask Andrés for the final "yes".
+- [ ] Ask the owner for the final "yes".
 - [ ] `gh repo create and-riu/MStr --public --source . --push`; `gh release create v0.1.0 dist/MStr-0.1.0.dmg`.
 - [ ] Verify: `gh release view v0.1.0` lists the DMG.

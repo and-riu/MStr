@@ -43,8 +43,14 @@ final class Tracker: ObservableObject {
     @Published private(set) var party: Int?              // members now (1 = solo), nil while it can't be told
     @Published private(set) var partyHeld = false        // the list can't be seen: the last count is kept
     private var partySeconds: [Int: Double] = [:]        // active seconds at each party size this run
-    @Published var keepAcrossMaps = UserDefaults.standard.bool(forKey: "keepAcrossMaps") {
-        didSet { UserDefaults.standard.set(keepAcrossMaps, forKey: "keepAcrossMaps") }
+    @Published var keepAcrossMaps: Bool {
+        didSet { defaults.set(keepAcrossMaps, forKey: "keepAcrossMaps") }
+    }
+    private let defaults: UserDefaults
+
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+        keepAcrossMaps = defaults.bool(forKey: "keepAcrossMaps")
     }
     var onRunFinished: ((Run) -> Void)?
     private var pendingMap: String?

@@ -1,13 +1,13 @@
 # MStr: icon and first public release (design)
 
-Approved by Andrés on 2026-11-30 (small change).
+Approved by the owner on 2026-11-30 (small change).
 
 ## Intent
 Publish a first version (v0.1.0) of the Swift port on GitHub, with an app icon, under the name **MStr**.
 
-## Decisions (Andrés)
+## Decisions (owner)
 - Name: **MStr** (repo `and-riu/MStr`, public).
-- Icon: his pixel-art image `~/Downloads/MST.png`.
+- Icon: a pixel-art image (now `tools/icon_source.png`).
 - Release build signed ad hoc (no certificate: no personal data in the signature).
 - Commit history rewritten to the GitHub noreply email before the first push; noreply set in the repo's git config.
 - Test screenshots are published as they are.
