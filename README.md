@@ -1,33 +1,55 @@
-# Maple EXP
+<p align="center"><img src="docs/icon.png" width="128" alt="MStr icon"></p>
 
-A native macOS EXP tracker for MapleStory Classic World: EXP/hr (session and last 5 minutes), time to the
-next level, EXP gained and active time, in a small panel that floats over the game.
+# MStr
 
-It captures only the MapleStory window's status bar (ScreenCaptureKit) and reads it with Apple's Vision
-text recognition. A reading is only trusted if the EXP and percent fit the Classic World EXP table, which
-also gives the level. Nothing is sent anywhere.
+A native macOS EXP tracker for **MapleStory Classic World**, in a small panel that floats over the game
+(or in the menu bar):
+
+- EXP/hr for the session and the last 5 minutes, time to the next level, EXP gained, active time
+  (it pauses itself after 15 s without EXP)
+- mesos/hr and net mesos/hr (the inventory is read while it's open), potions used and what they cost
+- the map, read from the minimap, and a log of every run: by map and party size, or run by run
+- party size from the party list (by the shape of the members' HP bars, never their names)
+- hotkeys: ⌥1 Start/Pause, ⌥2 Reset, ⌥3 Details
+
+It captures only the MapleStory window (ScreenCaptureKit) and reads it with Apple's Vision text
+recognition and pixel checks. A reading is only trusted if the EXP and percent fit the Classic World EXP
+table, which also gives the level. **Nothing is sent anywhere**: no accounts, no network, no analytics.
+Your runs stay in `~/Library/Application Support/MStr/runs.json`.
 
 Swift port of [beanguri/Maple-Classic-Exp-Overlay](https://github.com/beanguri/Maple-Classic-Exp-Overlay)
-(MIT). The EXP table is from meowdb (via that project).
+(MIT), which runs on Windows and Mac with Python.
 
-## Build
+## Install
 
-    ./build.sh            # build, self-test, sign (Apple Development certificate)
+Needs a Mac with Apple Silicon (M1 or later) and macOS 14 or later.
+
+1. Download `MStr-<version>.dmg` from [Releases](../../releases) and drag **MStr** to **Applications**.
+2. Open it. MStr isn't notarized by Apple (that needs a paid developer account), so the first time macOS
+   says it can't check it: open **System Settings → Privacy & Security**, scroll down and click
+   **Open Anyway** next to MStr. Or, in Terminal: `xattr -dr com.apple.quarantine /Applications/MStr.app`
+3. Allow **Screen Recording** when asked (System Settings → Privacy & Security → Screen & System Audio
+   Recording), then quit and reopen MStr.
+4. Start the game, then press **Start** (or ⌥1).
+
+## Build from source
+
+    ./build.sh            # build + self-test, signed with your Apple Development certificate
     ./build.sh --install  # ...and copy to /Applications
+    ./build.sh --release  # Apple Silicon build signed ad hoc, packed as dist/MStr-<version>.dmg
 
-Self-test alone: `swift build -c release && .build/release/MapleEXP --selftest tests/images/*.png`.
-Name a whole-window screenshot `…_expected-<exp>-<pct>.png` to have it checked.
+Self-test alone: `swift build -c release && .build/release/MStr --selftest tests/images/*.png`.
+Name a whole-window screenshot `…_expected-<exp>-<pct>.png` to have it checked (also `_mesos-<n>`,
+`_<slot key>-<count>`, `_party-<n or x>`). `tools/make_icon.py` makes the icon, `tools/make_party_tests.py`
+the party test pictures.
 
-## Status
+## Known limits
 
-Done: EXP/hr (session, last 5 min), time to level, auto-pause after 15 s without EXP; mesos/hr and net
-mesos/hr (inventory read with Vision), potions used and their cost (quick-slot bar: icon fingerprints and
-the game's count font, ported); map read from the minimap, a run logged per map (Log window: by map and
-by run, in ~/Library/Application Support/Maple EXP/runs.json); details dropdown; menu bar mode;
-hotkeys ⌥1 Start/Pause, ⌥2 Reset, ⌥3 details; party size from the party list (every 4 s, by the shape of
-the members' HP-bar frames, never their names), logged per run (the size of most of its time) and in the log
-by map and party.
+- Party size has only been tested on pictures made from real party rows, not yet on a live party; a row
+  wholly hidden behind another window is missed.
+- The controller quick-slot layout isn't read yet (only the keyboard bar).
 
-Not yet: party size checked on a real party (tests use the original's party rows pasted on real screenshots,
-`tools/make_party_tests.py`), the party panel's border lines (a row wholly hidden by a window is missed),
-the controller quick-slot layout, fullscreen tested.
+## License
+
+MIT, see [LICENSE](LICENSE). MapleStory is a trademark of NEXON; MStr is a fan-made tool, not affiliated
+with or endorsed by NEXON.
