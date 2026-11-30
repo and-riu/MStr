@@ -4,3 +4,4 @@ build/
 NEXT-SESSION.md
 .superpowers/
 dist/
+_local/
