@@ -1,0 +1,70 @@
+import AppKit
+import Foundation
+
+/// `MapleEXP --selftest [window screenshots…]`: checks the parser and the tracker, then reads each
+/// screenshot (a whole MapleStory window). Name a screenshot "…_expected-<exp>-<pct>.png" to check its result.
+enum SelfTest {
+    static func run(images: [String]) -> Bool {
+        var ok = true
+        func check(_ cond: Bool, _ what: String) {
+            print(cond ? "  ok   \(what)" : "  FAIL \(what)")
+            if !cond { ok = false }
+        }
+
+        print("Parser")
+        let cases: [(String, Int64, Double, Int)] = [
+            (" 50.357136.32%]", 50357, 36.32, 33),     // "[" read as "1" (seen from Vision)
+            (" 50,357 [36.32%]", 50357, 36.32, 33),
+            ("50357[36.32%", 50357, 36.32, 33),
+            (" 68,601 [71.68%]", 68601, 71.68, 30),
+            (" 789 (5.75%]", 789, 5.75, 18),
+            (". 50.357136.321", 50357, 36.32, 33),       // "%]" read as "1" (seen from Vision)
+        ]
+        for (text, exp, pct, level) in cases {
+            let r = ExpParser.parse(text)
+            check(r == ExpReading(level: level, exp: exp, pct: pct), "\"\(text)\" -> \(r.map { "\($0.exp) \($0.pct)% Lv\($0.level)" } ?? "nil")")
+        }
+        check(ExpParser.parse(" 1 [71.68%]") == nil, "misread that doesn't fit the table is refused")
+        check(ExpParser.parse(" 1194/1200]") == nil, "HP numbers are refused")
+
+        print("Tracker")
+        let t = MainActor.assumeIsolated { () -> (Int64, Bool, Bool, Int64) in
+            let tr = Tracker()
+            let t0 = Date()
+            tr.update(ExpReading(level: 33, exp: 138_000, pct: 99.52), seen: "", now: t0)
+            tr.toggle()
+            tr.update(ExpReading(level: 33, exp: 138_600, pct: 99.95), seen: "", now: t0.addingTimeInterval(5))
+            tr.update(ExpReading(level: 34, exp: 400, pct: 0.25), seen: "", now: t0.addingTimeInterval(10))   // level-up
+            let gainedAfterLevelUp = tr.gained
+            tr.update(nil, seen: "", now: t0.addingTimeInterval(40))                                       // idle
+            let paused = tr.autoPaused
+            tr.update(ExpReading(level: 34, exp: 900, pct: 0.57), seen: "", now: t0.addingTimeInterval(50))
+            return (gainedAfterLevelUp, paused, !tr.autoPaused, tr.gained)
+        }
+        check(t.0 == 1066, "gains add up across a level-up (\(t.0), expected 1066)")
+        check(t.1, "pauses itself after 15 s without EXP")
+        check(t.2 && t.3 == 1566, "carries on at the next EXP (\(t.3), expected 1566)")
+
+        if !images.isEmpty { print("Screenshots") }
+        let reader = ExpReader()
+        for path in images {
+            guard let ns = NSImage(contentsOfFile: path),
+                  let img = ns.cgImage(forProposedRect: nil, context: nil, hints: nil),
+                  let strip = ExpReader.strip(fromWindow: img) else { check(false, "can't open \(path)"); continue }
+            let start = Date()
+            let res = reader.read(strip: strip, preferLevel: nil)
+            let ms = Int(Date().timeIntervalSince(start) * 1000)
+            let name = (path as NSString).lastPathComponent
+            let got = res.reading.map { "\($0.exp) \(String(format: "%.2f", $0.pct))% Lv\($0.level)" } ?? "nil (read \"\(res.seen)\")"
+            if let r = name.range(of: #"_expected-(\d+)-(\d+\.\d\d)"#, options: .regularExpression) {
+                let parts = name[r].split(separator: "-")
+                let exp = Int64(parts[1]), pct = Double(parts[2])
+                check(res.reading?.exp == exp && res.reading?.pct == pct, "\(name): \(got) [\(ms) ms]")
+            } else {
+                check(res.reading != nil, "\(name): \(got) [\(ms) ms]")
+            }
+        }
+        print(ok ? "All good." : "Some checks failed.")
+        return ok
+    }
+}
