@@ -40,6 +40,9 @@ final class Tracker: ObservableObject {
     // at Reset and at Quit; one that lasted a minute and gained EXP outside a town goes to the log.
     @Published private(set) var map: MapList.Entry?
     @Published private(set) var job: String?
+    @Published private(set) var party: Int?              // members now (1 = solo), nil while it can't be told
+    @Published private(set) var partyHeld = false        // the list can't be seen: the last count is kept
+    private var partySeconds: [Int: Double] = [:]        // active seconds at each party size this run
     @Published var keepAcrossMaps = UserDefaults.standard.bool(forKey: "keepAcrossMaps") {
         didSet { UserDefaults.standard.set(keepAcrossMaps, forKey: "keepAcrossMaps") }
     }
@@ -103,7 +106,7 @@ final class Tracker: ObservableObject {
         let name = runMaps.count > 1 ? "Several maps" : (map?.name ?? "Unknown map")
         onRunFinished?(Run(started: runStarted, ended: now, map: name, level: last?.level, job: job,
                            seconds: activeSeconds, exp: gained, mesos: mesosSeen ? mesosGained : nil,
-                           potionCost: potionCost, potions: potionsUsed))
+                           potionCost: potionCost, potions: potionsUsed, party: runParty))
     }
 
     private func startNumbers() {
@@ -121,7 +124,11 @@ final class Tracker: ObservableObject {
         lastMesos = mesos
         potionsUsed = [:]
         potionCost = 0
+        partySeconds = [:]
     }
+
+    /// The party size of most of the run's active time.
+    var runParty: Int? { partySeconds.max { $0.value < $1.value || ($0.value == $1.value && $0.key > $1.key) }?.key }
 
     // MARK: input
 
@@ -193,6 +200,13 @@ final class Tracker: ObservableObject {
 
     func updateJob(_ j: String?) { if let j, j != job { job = j } }
 
+    /// The party list's reading (nil: not looked at this time).
+    func updateParty(_ look: PartyReader.Look?) {
+        guard let look else { return }
+        if party != look.count { party = look.count }
+        if partyHeld != (look.why == .held) { partyHeld = look.why == .held }
+    }
+
     /// The mesos in the inventory (nil while it's closed). A new value counts once it's read twice in a row.
     func updateMesos(_ value: Int64?) {
         guard let value else { pendingMesos = nil; return }
@@ -238,6 +252,7 @@ final class Tracker: ObservableObject {
         defer { lastTick = now }
         guard running, !autoPaused, let t = lastTick else { return }
         activeSeconds += now.timeIntervalSince(t)
+        if let p = party { partySeconds[p, default: 0] += now.timeIntervalSince(t) }
         if let g = lastGainAt, now.timeIntervalSince(g) >= Self.idleLimit {
             autoPaused = true
             activeSeconds = activeAtLastGain   // the idle stretch doesn't count

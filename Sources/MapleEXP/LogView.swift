@@ -24,6 +24,7 @@ struct LogView: View {
             } else if tab == 0 {
                 Table(log.byMap) {
                     TableColumn("Map") { Text($0.map) }.width(min: 140, ideal: 180)
+                    TableColumn("Party") { Text(Run.partyLabel($0.party)) }.width(50)
                     TableColumn("Lv") { Text($0.levels).monospacedDigit() }.width(50)
                     TableColumn("Runs") { Text("\($0.runs)").monospacedDigit() }.width(40)
                     TableColumn("Time") { Text(OverlayView.clock($0.seconds)).monospacedDigit() }.width(70)
@@ -34,10 +35,13 @@ struct LogView: View {
                 }
             } else {
                 Table(log.runs, selection: $selection) {
-                    TableColumn("When") { Text($0.started, format: .dateTime.month(.abbreviated).day().hour().minute()) }.width(min: 100, ideal: 115)
-                    TableColumn("Map") { Text($0.map) }.width(min: 120, ideal: 160)
-                    TableColumn("Lv") { Text($0.level.map(String.init) ?? "—").monospacedDigit() }.width(30)
-                    TableColumn("Job") { Text($0.job ?? "—") }.width(min: 60, ideal: 80)
+                    Group {     // (a table takes at most 10 columns directly)
+                        TableColumn("When") { (r: Run) in Text(r.started, format: .dateTime.month(.abbreviated).day().hour().minute()) }.width(min: 100, ideal: 115)
+                        TableColumn("Map") { (r: Run) in Text(r.map) }.width(min: 120, ideal: 160)
+                        TableColumn("Party") { (r: Run) in Text(Run.partyLabel(r.party)) }.width(50)
+                        TableColumn("Lv") { (r: Run) in Text(r.level.map(String.init) ?? "—").monospacedDigit() }.width(30)
+                        TableColumn("Job") { (r: Run) in Text(r.job ?? "—") }.width(min: 60, ideal: 80)
+                    }
                     TableColumn("Time") { Text(OverlayView.clock($0.seconds)).monospacedDigit() }.width(65)
                     TableColumn("EXP") { Text($0.exp.formatted()).monospacedDigit() }.width(70)
                     TableColumn("EXP/hr") { Text(OverlayView.big($0.expPerHour)).monospacedDigit() }.width(65)
@@ -55,6 +59,6 @@ struct LogView: View {
                 .onDeleteCommand { log.delete(selection); selection = [] }
             }
         }
-        .frame(minWidth: 640, minHeight: 300)
+        .frame(minWidth: 700, minHeight: 300)
     }
 }

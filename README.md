@@ -24,6 +24,10 @@ Done: EXP/hr (session, last 5 min), time to level, auto-pause after 15 s without
 mesos/hr (inventory read with Vision), potions used and their cost (quick-slot bar: icon fingerprints and
 the game's count font, ported); map read from the minimap, a run logged per map (Log window: by map and
 by run, in ~/Library/Application Support/Maple EXP/runs.json); details dropdown; menu bar mode;
-hotkeys ⌥1 Start/Pause, ⌥2 Reset, ⌥3 details.
+hotkeys ⌥1 Start/Pause, ⌥2 Reset, ⌥3 details; party size from the party list (every 4 s, by the shape of
+the members' HP-bar frames, never their names), logged per run (the size of most of its time) and in the log
+by map and party.
 
-Not yet: party detection, the controller quick-slot layout, fullscreen tested.
+Not yet: party size checked on a real party (tests use the original's party rows pasted on real screenshots,
+`tools/make_party_tests.py`), the party panel's border lines (a row wholly hidden by a window is missed),
+the controller quick-slot layout, fullscreen tested.

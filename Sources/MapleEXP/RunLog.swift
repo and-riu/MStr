@@ -13,10 +13,13 @@ struct Run: Codable, Identifiable, Hashable {
     let mesos: Int64?          // nil when the inventory was never read during the run
     let potionCost: Int64
     let potions: [String: Int]
+    var party: Int? = nil      // members most of the run (1 = solo); nil when never read (or runs from before)
 
     var expPerHour: Double { exp > 0 && seconds > 0 ? Double(exp) / seconds * 3600 : 0 }
     var mesosPerHour: Double? { mesos.map { Double($0) / seconds * 3600 } }
     var netPerHour: Double? { mesos.map { Double($0 - potionCost) / seconds * 3600 } }
+
+    static func partyLabel(_ n: Int?) -> String { n.map { $0 <= 1 ? "Solo" : "\($0) ppl" } ?? "—" }
 }
 
 @MainActor
@@ -60,10 +63,11 @@ final class RunLog: ObservableObject {
         if let data = try? enc.encode(runs) { try? data.write(to: url, options: .atomic) }
     }
 
-    /// Per map: all its runs added up, best EXP/hr first.
+    /// Per map and party size: all its runs added up, best EXP/hr first.
     struct MapSummary: Identifiable {
-        var id: String { map }
+        var id: String { "\(map)|\(party ?? 0)" }
         let map: String
+        let party: Int?
         let runs: Int
         let seconds: Double
         let expPerHour: Double
@@ -74,7 +78,7 @@ final class RunLog: ObservableObject {
     }
 
     var byMap: [MapSummary] {
-        Dictionary(grouping: runs, by: \.map).map { map, rs in
+        Dictionary(grouping: runs, by: { MapKey(map: $0.map, party: $0.party) }).map { key, rs in
             let secs = rs.reduce(0) { $0 + $1.seconds }
             let exp = rs.reduce(Int64(0)) { $0 + $1.exp }
             let withMesos = rs.filter { $0.mesos != nil }
@@ -83,7 +87,7 @@ final class RunLog: ObservableObject {
             let cost = withMesos.reduce(Int64(0)) { $0 + $1.potionCost }
             let lv = rs.compactMap(\.level)
             let levels = lv.isEmpty ? "—" : (lv.min() == lv.max() ? "\(lv.min()!)" : "\(lv.min()!)–\(lv.max()!)")
-            return MapSummary(map: map, runs: rs.count, seconds: secs,
+            return MapSummary(map: key.map, party: key.party, runs: rs.count, seconds: secs,
                               expPerHour: secs > 0 ? Double(exp) / secs * 3600 : 0,
                               bestExpPerHour: rs.map(\.expPerHour).max() ?? 0,
                               mesosPerHour: mSecs > 0 ? Double(mesos) / mSecs * 3600 : nil,
@@ -91,4 +95,6 @@ final class RunLog: ObservableObject {
                               levels: levels)
         }.sorted { $0.expPerHour > $1.expPerHour }
     }
+
+    private struct MapKey: Hashable { let map: String; let party: Int? }
 }

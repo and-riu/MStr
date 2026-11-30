@@ -108,6 +108,36 @@ enum SelfTest {
         }
         check(runs == ["Over the Wall 900", "Several maps 900", "after change 0"],
               "runs: logged per map, numbers restart on a new map, towns and short runs skipped, across maps as one (\(runs))")
+        let partyRun = MainActor.assumeIsolated { () -> Int? in
+            var logged: [Run] = []
+            let tr = Tracker()
+            tr.onRunFinished = { logged.append($0) }
+            let t0 = Date()
+            func look(_ n: Int?) -> PartyReader.Look { PartyReader.Look(count: n, why: n == nil ? .unclear : .ok, scale: 2, gone: 0) }
+            tr.update(ExpReading(level: 33, exp: 60000, pct: 60000 * 100 / 138666), seen: "", now: t0)
+            tr.toggle()
+            for i in 1...12 {
+                tr.updateParty(look(i <= 3 ? 1 : (i == 8 ? nil : 3)))       // 30 s solo, then a party of 3 (one unclear look)
+                tr.update(ExpReading(level: 33, exp: 60000 + Int64(i) * 100, pct: Double(60000 + i * 100) * 100 / 138666), seen: "", now: t0.addingTimeInterval(Double(i) * 10))
+            }
+            tr.finishRun()
+            return logged.first?.party
+        }
+        check(partyRun == 3, "a run's party size is the one of most of its time (\(partyRun.map(String.init) ?? "nil"), expected 3)")
+        let held: [String] = {
+            // A party of 3 read, then the list gone: kept for a few looks, then solo.
+            let r = PartyReader()
+            var out: [String] = []
+            guard let party = NSImage(contentsOfFile: "tests/images/partysyn_expected-61375-44.26_party-3.png")?.cgImage(forProposedRect: nil, context: nil, hints: nil),
+                  let none = NSImage(contentsOfFile: "tests/images/play_expected-61375-44.26_mesos-34343_E-106_R-142.png")?.cgImage(forProposedRect: nil, context: nil, hints: nil),
+                  let pp = Pixels(party), let pn = Pixels(none) else { return ["no test images"] }
+            for px in [pp] + Array(repeating: pn, count: PartyReader.holdLooks) {
+                let l = r.read(px, layout: layout(for: px))
+                out.append("\(l.count.map(String.init) ?? "?")\(l.why == .held ? "h" : "")")
+            }
+            return out
+        }()
+        check(held == ["3", "3h", "3h", "3h", "3h", "1"], "party: a count is kept while the list is gone a moment, then solo (\(held))")
         let mapReader = MapReader(listURL: resourceURL("maps", "txt"))
         check(mapReader.list.find("Over the WaIl")?.name == "Over the Wall", "a map name with a misread letter snaps to the list")
         check(mapReader.list.find("Perion")?.town == true && mapReader.list.find("Hidden Street") == nil, "towns are known; street names aren't maps")
@@ -148,6 +178,14 @@ enum SelfTest {
                 let want = Int64(name[r].split(separator: "-")[1])
                 let got = MesosReader().read(img)
                 check(got == want, "\(name): mesos \(got.map(String.init) ?? "nil")")
+            }
+            if let px = Pixels(img) {
+                let t0 = Date()
+                let (answer, scale) = PartyReader.look(px, scales: layout(for: px).candidateScales)
+                let ms = Int(Date().timeIntervalSince(t0) * 1000)
+                let tag = name.firstMatch(of: #/_party-(\d+|x)/#).map { String($0.1) }
+                let want: [PartyReader.Answer] = tag == nil ? [.none, .count(1)] : (tag == "x" ? [.unclear] : [.count(Int(tag!)!)])
+                check(want.contains(answer), "\(name): party \(answer) at scale \(scale.map { String($0) } ?? "–") [\(ms) ms]")
             }
             let wants = name.matches(of: #/_([QWERASDF])-(\d+)/#).map { (String($0.1), Int($0.2)!) }
             if !wants.isEmpty, let px = Pixels(img) {

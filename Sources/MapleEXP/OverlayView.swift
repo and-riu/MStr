@@ -58,6 +58,7 @@ struct OverlayView: View {
                     row("Last 5 min", Self.big(tracker.recentRatePerHour))
                     row("Gained", tracker.gained == 0 ? "—" : tracker.gained.formatted())
                     row("Time", Self.clock(tracker.activeSeconds))
+                    row("Party", tracker.party == nil ? "—" : Run.partyLabel(tracker.party) + (tracker.partyHeld ? " (kept)" : ""))
                 }
                 .font(.system(size: 12))
                 Divider()

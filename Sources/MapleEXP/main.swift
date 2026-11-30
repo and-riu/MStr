@@ -57,6 +57,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     let reader = ExpReader()
     let mesosReader = MesosReader()
     lazy var potionReader = PotionReader(tableURL: Bundle.main.url(forResource: "potion_table", withExtension: "json"))
+    let partyReader = PartyReader()
+    var partyTick = 0
     lazy var mapReader = MapReader(listURL: Bundle.main.url(forResource: "maps", withExtension: "txt"))
     var logWindow: NSWindow?
     var panel: OverlayPanel!
@@ -215,20 +217,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let (img, titleBar) = try await capture.captureWindow()
             let prefer = tracker.last?.level
             let reader = self.reader, mesosReader = self.mesosReader, potionReader = self.potionReader, mapReader = self.mapReader
-            let (result, mesos, slots, map) = await Task.detached { () -> (ExpReader.Result, Int64?, [PotionReader.Slot]?, MapList.Entry?) in
+            let partyReader = self.partyReader
+            partyTick += 1
+            let lookForParty = partyTick % 4 == 1          // the whole window every 4 s
+            let (result, mesos, slots, map, party) = await Task.detached { () -> (ExpReader.Result, Int64?, [PotionReader.Slot]?, MapList.Entry?, PartyReader.Look?) in
                 let exp = ExpReader.strip(fromWindow: img).map { reader.read(strip: $0, preferLevel: prefer) }
                     ?? ExpReader.Result(reading: nil, seen: "")
                 let mesos = mesosReader.read(img)
                 var slots: [PotionReader.Slot]?
+                var party: PartyReader.Look?
                 if let px = Pixels(img) {
                     let layout = GameLayout(width: Double(px.width), height: Double(px.height) - titleBar, top: titleBar)
                     slots = potionReader.read(px, layout: layout)
+                    if lookForParty { party = partyReader.read(px, layout: layout) }
                 }
                 let map = mapReader.read(img, titleBar: titleBar)
-                return (exp, mesos, slots, map)
+                return (exp, mesos, slots, map, party)
             }.value
             tracker.update(result.reading, seen: result.seen)
             tracker.updateJob(result.job)
+            tracker.updateParty(party)
             tracker.updateMap(map)
             tracker.updateMesos(mesos)
             tracker.updatePotions(slots)
@@ -259,6 +267,18 @@ if CommandLine.arguments.contains("--potions") {
         let t0 = Date()
         let slots = reader.read(px, layout: SelfTest.layout(for: px))
         print((path as NSString).lastPathComponent, SelfTest.describe(slots), "[\(Int(Date().timeIntervalSince(t0) * 1000)) ms]")
+    }
+    exit(0)
+}
+
+if CommandLine.arguments.contains("--party") {
+    PartyReader.debug = true
+    for path in CommandLine.arguments.drop(while: { $0 != "--party" }).dropFirst() {
+        guard let img = NSImage(contentsOfFile: path)?.cgImage(forProposedRect: nil, context: nil, hints: nil),
+              let px = Pixels(img) else { print("\(path): can't open"); continue }
+        let t0 = Date()
+        let (answer, scale) = PartyReader.look(px, scales: SelfTest.layout(for: px).candidateScales)
+        print((path as NSString).lastPathComponent, answer, scale ?? 0, "[\(Int(Date().timeIntervalSince(t0) * 1000)) ms]")
     }
     exit(0)
 }
