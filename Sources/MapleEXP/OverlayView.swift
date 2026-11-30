@@ -2,7 +2,11 @@ import SwiftUI
 
 struct OverlayView: View {
     @ObservedObject var tracker: Tracker
+    /// Shown in the menu bar's dropdown (no own background, the button goes back to the floating window).
+    var inMenuBar = false
     var onQuit: () -> Void
+    var onToggleMenuBar: () -> Void
+    @AppStorage("showDetails") private var showDetails = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -24,23 +28,41 @@ struct OverlayView: View {
                     .font(.system(size: 32, weight: .bold, design: .rounded)).monospacedDigit()
             }
             Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 4) {
-                row("Last 5 min", Self.big(tracker.recentRatePerHour))
                 row("To level", Self.duration(tracker.secondsToLevel))
-                row("Gained", tracker.gained == 0 ? "—" : tracker.gained.formatted())
-                row("Time", Self.clock(tracker.activeSeconds))
             }
             .font(.system(size: 12))
-            Divider()
-            Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 4) {
-                row("Mesos / hr", tracker.mesosSeen ? Self.big(tracker.mesosPerHour) : (tracker.running && tracker.mesos == nil ? "open inventory" : "—"))
-                row("Net / hr", tracker.mesosSeen ? Self.big(tracker.netMesosPerHour) : "—")
-                row("Mesos", tracker.mesosSeen ? Self.signed(tracker.mesosGained) : (tracker.mesos.map { $0.formatted() } ?? "—"))
-                ForEach(tracker.potionsUsed.sorted { $0.key < $1.key }, id: \.key) { name, n in
-                    row(name, "×\(n)")
+            Button {
+                showDetails.toggle()
+            } label: {
+                HStack(spacing: 4) {
+                    Text(showDetails ? "Hide details" : "Details")
+                    Image(systemName: showDetails ? "chevron.up" : "chevron.down")
                 }
-                if tracker.potionCost > 0 { row("Potion cost", "−" + tracker.potionCost.formatted()) }
+                .font(.system(size: 11, weight: .medium))
+                .foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
             }
-            .font(.system(size: 12))
+            .buttonStyle(.plain)
+            if showDetails {
+                Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 4) {
+                    row("Last 5 min", Self.big(tracker.recentRatePerHour))
+                    row("Gained", tracker.gained == 0 ? "—" : tracker.gained.formatted())
+                    row("Time", Self.clock(tracker.activeSeconds))
+                }
+                .font(.system(size: 12))
+                Divider()
+                Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 4) {
+                    row("Mesos / hr", tracker.mesosSeen ? Self.big(tracker.mesosPerHour) : (tracker.running && tracker.mesos == nil ? "open inventory" : "—"))
+                    row("Net / hr", tracker.mesosSeen ? Self.big(tracker.netMesosPerHour) : "—")
+                    row("Mesos", tracker.mesosSeen ? Self.signed(tracker.mesosGained) : (tracker.mesos.map { $0.formatted() } ?? "—"))
+                    ForEach(tracker.potionsUsed.sorted { $0.key < $1.key }, id: \.key) { name, n in
+                        row(name, "×\(n)")
+                    }
+                    if tracker.potionCost > 0 { row("Potion cost", "−" + tracker.potionCost.formatted()) }
+                }
+                .font(.system(size: 12))
+            }
             HStack(spacing: 8) {
                 Button(tracker.running ? "Pause" : "Start") { tracker.toggle() }
                     .buttonStyle(.borderedProminent)
@@ -48,6 +70,9 @@ struct OverlayView: View {
                 Button { tracker.reset() } label: { Image(systemName: "arrow.counterclockwise") }
                     .help("Reset")
                 Spacer()
+                Button { onToggleMenuBar() } label: { Image(systemName: inMenuBar ? "macwindow" : "menubar.arrow.up.rectangle") }
+                    .buttonStyle(.borderless)
+                    .help(inMenuBar ? "Show as a floating window" : "Move to the menu bar")
                 Button { onQuit() } label: { Image(systemName: "xmark") }
                     .buttonStyle(.borderless).help("Quit")
             }
@@ -55,7 +80,9 @@ struct OverlayView: View {
         }
         .padding(14)
         .frame(width: 230)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .background {
+            if !inMenuBar { RoundedRectangle(cornerRadius: 14, style: .continuous).fill(.regularMaterial) }
+        }
     }
 
     private var header: some View {
@@ -100,6 +127,12 @@ struct OverlayView: View {
         case 10_000...: return String(format: "%.1fk", v / 1_000)
         default: return Int(v).formatted()
         }
+    }
+
+    /// The menu bar's text: EXP/hour and time to level.
+    static func menuBarText(_ t: Tracker) -> String {
+        guard t.ratePerHour != nil else { return t.running ? "EXP …" : "EXP" }
+        return "\(big(t.ratePerHour))/h · \(duration(t.secondsToLevel))"
     }
 
     static func signed(_ v: Int64) -> String {

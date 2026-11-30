@@ -57,11 +57,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     let mesosReader = MesosReader()
     lazy var potionReader = PotionReader(tableURL: Bundle.main.url(forResource: "potion_table", withExtension: "json"))
     var panel: OverlayPanel!
+    var statusItem: NSStatusItem?
+    var popover: NSPopover?
+
+    /// Menu bar mode: no floating window, the numbers sit in the menu bar and the panel drops down from there.
+    var menuBarMode: Bool {
+        get { UserDefaults.standard.bool(forKey: "menuBarMode") }
+        set { UserDefaults.standard.set(newValue, forKey: "menuBarMode"); applyMode() }
+    }
+
+    func makeView(inMenuBar: Bool) -> OverlayView {
+        OverlayView(tracker: tracker, inMenuBar: inMenuBar,
+                    onQuit: { NSApp.terminate(nil) },
+                    onToggleMenuBar: { [weak self] in self?.menuBarMode.toggle() })
+    }
 
     func applicationDidFinishLaunching(_ note: Notification) {
         if !CGPreflightScreenCaptureAccess() { CGRequestScreenCaptureAccess() }
 
-        let host = NSHostingView(rootView: OverlayView(tracker: tracker, onQuit: { NSApp.terminate(nil) }))
+        let host = NSHostingView(rootView: makeView(inMenuBar: false))
         panel = OverlayPanel(contentRect: NSRect(x: 0, y: 0, width: 230, height: 300),
                              styleMask: [.borderless, .nonactivatingPanel],
                              backing: .buffered, defer: false)
@@ -80,24 +94,90 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
         }
         panel.setFrameAutosaveName("MapleEXPPanel")
-        panel.orderFrontRegardless()
+        applyMode()
+        // "Details" opened or closed: fit the panel right away (not at the next reading).
+        NotificationCenter.default.addObserver(forName: UserDefaults.didChangeNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.fitPanel() }
+        }
 
         Task { await loop() }
+    }
+
+    func applyMode() {
+        if menuBarMode {
+            panel.orderOut(nil)
+            if statusItem == nil {
+                let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+                item.autosaveName = "MapleEXPStatusItem"   // macOS remembers where it was dragged (⌘-drag)
+                item.button?.target = self
+                item.button?.action = #selector(statusClicked(_:))
+                item.button?.sendAction(on: [.leftMouseUp, .rightMouseUp])
+                item.button?.font = NSFont.monospacedDigitSystemFont(ofSize: NSFont.systemFontSize, weight: .medium)
+                statusItem = item
+            }
+            updateStatusItem()
+        } else {
+            popover?.performClose(nil)
+            if let item = statusItem { NSStatusBar.system.removeStatusItem(item) }
+            statusItem = nil
+            fitPanel()
+            panel.orderFrontRegardless()
+        }
+    }
+
+    func updateStatusItem() {
+        guard let button = statusItem?.button else { return }
+        let text = OverlayView.menuBarText(tracker)
+        if button.title != text { button.title = text }
+    }
+
+    @objc func statusClicked(_ sender: NSStatusBarButton) {
+        if NSApp.currentEvent?.type == .rightMouseUp {
+            let menu = NSMenu()
+            menu.addItem(withTitle: "Show as Floating Window", action: #selector(leaveMenuBar), keyEquivalent: "").target = self
+            menu.addItem(.separator())
+            menu.addItem(withTitle: "Quit Maple EXP", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+            statusItem?.menu = menu
+            sender.performClick(nil)
+            statusItem?.menu = nil
+            return
+        }
+        if popover == nil {
+            let p = NSPopover()
+            p.behavior = .transient
+            let host = NSHostingController(rootView: makeView(inMenuBar: true))
+            host.sizingOptions = .preferredContentSize
+            p.contentViewController = host
+            popover = p
+        }
+        guard let p = popover else { return }
+        if p.isShown {
+            p.performClose(nil)
+        } else {
+            NSApp.activate(ignoringOtherApps: true)   // so a click anywhere else closes it
+            p.show(relativeTo: sender.bounds, of: sender, preferredEdge: .minY)
+        }
+    }
+
+    @objc func leaveMenuBar() { menuBarMode = false }
+
+    /// Keeps the floating panel's height snug as rows appear, its top edge where it is.
+    func fitPanel() {
+        guard !menuBarMode, let host = panel.contentView else { return }
+        let size = host.fittingSize
+        if abs(size.height - panel.frame.height) > 1 || abs(size.width - panel.frame.width) > 1 {
+            var f = panel.frame
+            f.origin.y += f.height - size.height
+            f.size = size
+            panel.setFrame(f, display: true)
+        }
     }
 
     func loop() async {
         while true {
             await step()
-            // Keep the panel's height snug as rows appear.
-            if let host = panel.contentView {
-                let size = host.fittingSize
-                if abs(size.height - panel.frame.height) > 1 {
-                    var f = panel.frame
-                    f.origin.y += f.height - size.height
-                    f.size = size
-                    panel.setFrame(f, display: true)
-                }
-            }
+            fitPanel()
+            updateStatusItem()
             try? await Task.sleep(nanoseconds: 1_000_000_000)
         }
     }
