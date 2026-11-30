@@ -35,6 +35,18 @@ final class Tracker: ObservableObject {
     private var pendingMesos: Int64?
     private struct Stack { var item: String; var price: Int; var count: Int; var at: Date }
     private var stacks: [Int: Stack] = [:]                   // by slot index
+
+    // Map and runs: a run ends when the map changes (numbers start over unless keepAcrossMaps),
+    // at Reset and at Quit; one that lasted a minute and gained EXP outside a town goes to the log.
+    @Published private(set) var map: MapList.Entry?
+    @Published private(set) var job: String?
+    @Published var keepAcrossMaps = UserDefaults.standard.bool(forKey: "keepAcrossMaps") {
+        didSet { UserDefaults.standard.set(keepAcrossMaps, forKey: "keepAcrossMaps") }
+    }
+    var onRunFinished: ((Run) -> Void)?
+    private var pendingMap: String?
+    private var runStarted = Date()
+    private var runMaps: Set<String> = []
     private var pendingCounts: [Int: (item: String, count: Int)] = [:]
 
     // MARK: numbers for the view
@@ -75,9 +87,26 @@ final class Tracker: ObservableObject {
         activeAtLastGain = activeSeconds
         lastTotal = last?.total
         lastMesos = mesos
+        if running && activeSeconds == 0 { runStarted = now; runMaps = map.map { [$0.name] } ?? [] }   // a fresh run, not a resume
     }
 
     func reset() {
+        finishRun()
+        startNumbers()
+    }
+
+    /// Ends the run in progress: logs it if it counts.
+    func finishRun(now: Date = Date()) {
+        defer { runMaps = map.map { [$0.name] } ?? []; runStarted = now }
+        guard activeSeconds >= RunLog.minSeconds, gained > 0 else { return }
+        if runMaps.count <= 1, map?.town == true { return }
+        let name = runMaps.count > 1 ? "Several maps" : (map?.name ?? "Unknown map")
+        onRunFinished?(Run(started: runStarted, ended: now, map: name, level: last?.level, job: job,
+                           seconds: activeSeconds, exp: gained, mesos: mesosSeen ? mesosGained : nil,
+                           potionCost: potionCost, potions: potionsUsed))
+    }
+
+    private func startNumbers() {
         gained = 0
         activeSeconds = 0
         activeAtLastGain = 0
@@ -139,6 +168,30 @@ final class Tracker: ObservableObject {
             history.removeFirst(cut - 1)
         }
     }
+
+    /// The map read off the minimap (nil: not looked at this time, or not readable). A new map counts
+    /// once it's read twice in a row; changing maps ends the run.
+    func updateMap(_ entry: MapList.Entry?, now: Date = Date()) {
+        guard let entry, entry.name != map?.name else { if entry != nil { pendingMap = nil }; return }
+        guard pendingMap == entry.name else { pendingMap = entry.name; return }
+        pendingMap = nil
+        let first = map == nil
+        if running && !first {
+            if keepAcrossMaps {
+                runMaps.insert(entry.name)
+            } else {
+                finishRun(now: now)
+                map = entry
+                startNumbers()
+                runMaps = [entry.name]
+                return
+            }
+        }
+        map = entry
+        if first || !running { runMaps = [entry.name] }
+    }
+
+    func updateJob(_ j: String?) { if let j, j != job { job = j } }
 
     /// The mesos in the inventory (nil while it's closed). A new value counts once it's read twice in a row.
     func updateMesos(_ value: Int64?) {

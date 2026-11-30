@@ -88,10 +88,34 @@ final class ExpReader {
     struct Result {
         let reading: ExpReading?
         let seen: String   // what Vision read after "EXP" (for the status line and debugging)
+        var job: String? = nil
+    }
+
+    /// Job names as the status bar shows them (old-style, as in Classic World; from beanguri's overlay).
+    static let jobs = ["Beginner",
+        "Swordman", "Fighter", "Crusader", "Hero", "Page", "White Knight", "Paladin",
+        "Spearman", "Dragon Knight", "Dark Knight",
+        "Magician", "Wizard (Fire,Poison)", "Mage (Fire,Poison)", "Arch Mage (Fire,Poison)",
+        "Wizard (Ice,Lightning)", "Mage (Ice,Lightning)", "Arch Mage (Ice,Lightning)",
+        "Cleric", "Priest", "Bishop",
+        "Archer", "Hunter", "Ranger", "Bowmaster", "Crossbowman", "Sniper", "Marksman",
+        "Rogue", "Assassin", "Hermit", "Night Lord", "Bandit", "Chief Bandit", "Shadower",
+        "Pirate", "Brawler", "Marauder", "Buccaneer", "Gunslinger", "Outlaw", "Corsair",
+        "Warrior", "Bowman", "Thief"]
+    private static let jobKeys = jobs.map { (MapList.key($0), $0) }
+
+    static func job(in text: String) -> String? {
+        let k = MapList.key(text)
+        guard k.count >= 4 else { return nil }
+        if let hit = jobKeys.first(where: { $0.0 == k }) { return hit.1 }
+        let near = jobKeys.filter { abs($0.0.count - k.count) <= 1 && MapList.distance($0.0, k) <= 1 }
+        return near.count == 1 ? near[0].1 : nil
     }
 
     /// Where the EXP text was last found, in the strip (Vision's normalized coordinates, origin bottom-left).
     private var expBox: CGRect?
+    private var lastJob: String?
+    private var lastJobLook = Date.distantPast
 
     /// `strip` is the bottom of the game window (see stripFraction). Vision misses the bar now and then
     /// when the strip is busy (chat, background), so it tries a tight crop around where EXP was last
@@ -109,18 +133,24 @@ final class ExpReader {
             let px = CGRect(x: crop.minX * CGFloat(strip.width), y: (1 - crop.maxY) * CGFloat(strip.height),
                             width: crop.width * CGFloat(strip.width), height: crop.height * CGFloat(strip.height)).integral
             guard let part = strip.cropping(to: px) else { continue }
-            let (reading, text, box) = readOnce(part, preferLevel: preferLevel)
+            let (reading, text, box, job) = readOnce(part, preferLevel: preferLevel)
             if seen.isEmpty { seen = text }
             if let reading, let box {
                 expBox = CGRect(x: crop.minX + box.minX * crop.width, y: crop.minY + box.minY * crop.height,
                                 width: box.width * crop.width, height: box.height * crop.height)
-                return Result(reading: reading, seen: text)
+                // The tight crop around EXP doesn't hold the job: look it up now and then on the whole strip.
+                if job != nil { lastJob = job }
+                else if Date().timeIntervalSince(lastJobLook) > 30 {
+                    lastJobLook = Date()
+                    if let j = readOnce(strip, preferLevel: preferLevel).3 { lastJob = j }
+                }
+                return Result(reading: reading, seen: text, job: lastJob)
             }
         }
         return Result(reading: nil, seen: seen)
     }
 
-    private func readOnce(_ img: CGImage, preferLevel: Int?) -> (ExpReading?, String, CGRect?) {
+    private func readOnce(_ img: CGImage, preferLevel: Int?) -> (ExpReading?, String, CGRect?, String?) {
         let big = Self.upscale(img, by: 2) ?? img
         let request = VNRecognizeTextRequest()
         request.recognitionLevel = .accurate
@@ -128,9 +158,10 @@ final class ExpReader {
         do {
             try VNImageRequestHandler(cgImage: big, options: [:]).perform([request])
         } catch {
-            return (nil, "", nil)
+            return (nil, "", nil, nil)
         }
         let obs = (request.results ?? []).sorted { $0.boundingBox.minX < $1.boundingBox.minX }
+        let job = obs.lazy.compactMap { $0.topCandidates(1).first.flatMap { Self.job(in: $0.string) } }.first
         var seen = ""
         for (i, o) in obs.enumerated() {
             for cand in o.topCandidates(3) {
@@ -148,11 +179,11 @@ final class ExpReader {
                 let text = tail.trimmingCharacters(in: .whitespaces)
                 if seen.isEmpty { seen = text }
                 if let reading = ExpParser.parse(tail, preferLevel: preferLevel) {
-                    return (reading, text, box)
+                    return (reading, text, box, job)
                 }
             }
         }
-        return (nil, seen, nil)
+        return (nil, seen, nil, job)
     }
 
     /// Crops the status-bar strip off a whole-window image (for tests with screenshots).

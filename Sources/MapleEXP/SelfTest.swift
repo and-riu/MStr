@@ -80,6 +80,38 @@ enum SelfTest {
         check(pot.0 == 31, "potions used: 3 Meat, 1 Lemon (\(pot.0 / 10) Meat, \(pot.0 % 10) Lemon)")
         check(pot.1 == 390, "potion cost 3 × 80 + 150 = 390 (\(pot.1))")
         check(pot.2 == 186, "mesos gained 33,100 − 32,914 = 186 (\(pot.2))")
+        let runs = MainActor.assumeIsolated { () -> [String] in
+            var logged: [Run] = []
+            let tr = Tracker()
+            tr.keepAcrossMaps = false
+            tr.onRunFinished = { logged.append($0) }
+            let t0 = Date()
+            let wall = MapList.Entry(name: "Over the Wall", key: "overthewall", town: false)
+            let corner = MapList.Entry(name: "Perion Street Corner", key: "perionstreetcorner", town: false)
+            let perion = MapList.Entry(name: "Perion", key: "perion", town: true)
+            @MainActor func exp(_ e: Int64, _ t: Double) { tr.update(ExpReading(level: 33, exp: e, pct: Double(e) * 100 / 138666), seen: "", now: t0.addingTimeInterval(t)) }
+            tr.updateMap(wall, now: t0); tr.updateMap(wall, now: t0)
+            exp(60000, 0); tr.toggle()
+            for i in 1...9 { exp(60000 + Int64(i) * 100, Double(i) * 10) }                // 90 s, +900
+            tr.updateMap(corner, now: t0.addingTimeInterval(95)); tr.updateMap(corner, now: t0.addingTimeInterval(96))
+            let afterChange = tr.gained
+            exp(61000, 100); exp(61100, 110)                                               // 10 s: too short to log
+            tr.updateMap(perion, now: t0.addingTimeInterval(115)); tr.updateMap(perion, now: t0.addingTimeInterval(116))
+            for i in 1...8 { exp(61100 + Int64(i) * 50, 116 + Double(i) * 10) }             // in town: not logged
+            tr.reset()
+            tr.keepAcrossMaps = true
+            for i in 1...4 { exp(61600 + Int64(i) * 100, 200 + Double(i) * 10) }
+            tr.updateMap(wall, now: t0.addingTimeInterval(245)); tr.updateMap(wall, now: t0.addingTimeInterval(246))
+            for i in 5...8 { exp(61600 + Int64(i) * 100, 200 + Double(i) * 10) }
+            tr.finishRun()
+            return logged.map { "\($0.map) \($0.exp)" } + ["after change \(afterChange)"]
+        }
+        check(runs == ["Over the Wall 900", "Several maps 900", "after change 0"],
+              "runs: logged per map, numbers restart on a new map, towns and short runs skipped, across maps as one (\(runs))")
+        let mapReader = MapReader(listURL: resourceURL("maps", "txt"))
+        check(mapReader.list.find("Over the WaIl")?.name == "Over the Wall", "a map name with a misread letter snaps to the list")
+        check(mapReader.list.find("Perion")?.town == true && mapReader.list.find("Hidden Street") == nil, "towns are known; street names aren't maps")
+        check(ExpReader.job(in: "A ssassin") == "Assassin" && ExpReader.job(in: "Wispr") == nil, "job read from the status bar")
         check(noise == 200, "a misread digit that flips back isn't counted as EXP lost (\(noise), expected 200)")
 
         if !images.isEmpty { print("Screenshots") }
@@ -107,6 +139,11 @@ enum SelfTest {
             } else {
                 check(res.reading != nil, "\(name): \(got) [\(ms) ms]")
             }
+            if name.hasPrefix("lv33_assassin") || name.hasPrefix("play_") {
+                let want = name.hasPrefix("lv33_assassin") ? "Perion Street Corner" : "Over the Wall"
+                let got = MapReader(listURL: resourceURL("maps", "txt")).read(img, titleBar: 56, every: 0)?.name
+                check(got == want, "\(name): map \(got ?? "nil")")
+            }
             if let r = name.range(of: #"_mesos-(\d+)"#, options: .regularExpression) {
                 let want = Int64(name[r].split(separator: "-")[1])
                 let got = MesosReader().read(img)
@@ -129,9 +166,12 @@ enum SelfTest {
 
 extension SelfTest {
     /// The potion table: in the app bundle, or Resources/ next to the project when run from the build folder.
-    static var potionTableURL: URL? {
-        if let u = Bundle.main.url(forResource: "potion_table", withExtension: "json") { return u }
-        let local = URL(fileURLWithPath: FileManager.default.currentDirectoryPath).appendingPathComponent("Resources/potion_table.json")
+    static var potionTableURL: URL? { resourceURL("potion_table", "json") }
+
+    /// A bundled resource, or Resources/ in the project when run from the build folder.
+    static func resourceURL(_ name: String, _ ext: String) -> URL? {
+        if let u = Bundle.main.url(forResource: name, withExtension: ext) { return u }
+        let local = URL(fileURLWithPath: FileManager.default.currentDirectoryPath).appendingPathComponent("Resources/\(name).\(ext)")
         return FileManager.default.fileExists(atPath: local.path) ? local : nil
     }
 

@@ -1,3 +1,4 @@
+import Carbon
 import AppKit
 import SwiftUI
 
@@ -56,6 +57,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     let reader = ExpReader()
     let mesosReader = MesosReader()
     lazy var potionReader = PotionReader(tableURL: Bundle.main.url(forResource: "potion_table", withExtension: "json"))
+    lazy var mapReader = MapReader(listURL: Bundle.main.url(forResource: "maps", withExtension: "txt"))
+    var logWindow: NSWindow?
     var panel: OverlayPanel!
     var statusItem: NSStatusItem?
     var popover: NSPopover?
@@ -69,11 +72,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func makeView(inMenuBar: Bool) -> OverlayView {
         OverlayView(tracker: tracker, inMenuBar: inMenuBar,
                     onQuit: { NSApp.terminate(nil) },
-                    onToggleMenuBar: { [weak self] in self?.menuBarMode.toggle() })
+                    onToggleMenuBar: { [weak self] in self?.menuBarMode.toggle() },
+                    onShowLog: { [weak self] in self?.showLog() })
     }
 
     func applicationDidFinishLaunching(_ note: Notification) {
         if !CGPreflightScreenCaptureAccess() { CGRequestScreenCaptureAccess() }
+        tracker.onRunFinished = { RunLog.shared.add($0) }
+        // ⌥1 Start/Pause, ⌥2 Reset, ⌥3 details (kVK_ANSI_1/2/3)
+        HotKeys.shared.register(keyCode: 18, modifiers: optionKey) { [weak self] in MainActor.assumeIsolated { self?.tracker.toggle() } }
+        HotKeys.shared.register(keyCode: 19, modifiers: optionKey) { [weak self] in MainActor.assumeIsolated { self?.tracker.reset() } }
+        HotKeys.shared.register(keyCode: 20, modifiers: optionKey) {
+            MainActor.assumeIsolated { UserDefaults.standard.set(!UserDefaults.standard.bool(forKey: "showDetails"), forKey: "showDetails") }
+        }
 
         let host = NSHostingView(rootView: makeView(inMenuBar: false))
         panel = OverlayPanel(contentRect: NSRect(x: 0, y: 0, width: 230, height: 300),
@@ -161,6 +172,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc func leaveMenuBar() { menuBarMode = false }
 
+    func showLog() {
+        if logWindow == nil {
+            let w = NSWindow(contentViewController: NSHostingController(rootView: LogView(log: RunLog.shared)))
+            w.title = "Maple EXP Log"
+            w.setContentSize(NSSize(width: 820, height: 420))
+            w.setFrameAutosaveName("MapleEXPLog")
+            w.isReleasedWhenClosed = false
+            logWindow = w
+        }
+        NSApp.activate(ignoringOtherApps: true)
+        logWindow?.makeKeyAndOrderFront(nil)
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        tracker.finishRun()      // log the run in progress
+    }
+
     /// Keeps the floating panel's height snug as rows appear, its top edge where it is.
     func fitPanel() {
         guard !menuBarMode, let host = panel.contentView else { return }
@@ -186,8 +214,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         do {
             let (img, titleBar) = try await capture.captureWindow()
             let prefer = tracker.last?.level
-            let reader = self.reader, mesosReader = self.mesosReader, potionReader = self.potionReader
-            let (result, mesos, slots) = await Task.detached { () -> (ExpReader.Result, Int64?, [PotionReader.Slot]?) in
+            let reader = self.reader, mesosReader = self.mesosReader, potionReader = self.potionReader, mapReader = self.mapReader
+            let (result, mesos, slots, map) = await Task.detached { () -> (ExpReader.Result, Int64?, [PotionReader.Slot]?, MapList.Entry?) in
                 let exp = ExpReader.strip(fromWindow: img).map { reader.read(strip: $0, preferLevel: prefer) }
                     ?? ExpReader.Result(reading: nil, seen: "")
                 let mesos = mesosReader.read(img)
@@ -196,9 +224,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     let layout = GameLayout(width: Double(px.width), height: Double(px.height) - titleBar, top: titleBar)
                     slots = potionReader.read(px, layout: layout)
                 }
-                return (exp, mesos, slots)
+                let map = mapReader.read(img, titleBar: titleBar)
+                return (exp, mesos, slots, map)
             }.value
             tracker.update(result.reading, seen: result.seen)
+            tracker.updateJob(result.job)
+            tracker.updateMap(map)
             tracker.updateMesos(mesos)
             tracker.updatePotions(slots)
         } catch GameCapture.Failure.noPermission {
@@ -207,6 +238,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             tracker.noGame(permission: true)
         }
     }
+}
+
+if CommandLine.arguments.contains("--maps") {
+    let reader = MapReader(listURL: SelfTest.resourceURL("maps", "txt"))
+    for path in CommandLine.arguments.drop(while: { $0 != "--maps" }).dropFirst() {
+        guard let img = NSImage(contentsOfFile: path)?.cgImage(forProposedRect: nil, context: nil, hints: nil) else { continue }
+        let t0 = Date()
+        let e = reader.read(img, titleBar: 56, every: 0)
+        print((path as NSString).lastPathComponent, e.map { "\($0.name)\($0.town ? " (town)" : "")" } ?? "nil", "[\(Int(Date().timeIntervalSince(t0) * 1000)) ms]")
+    }
+    exit(0)
 }
 
 if CommandLine.arguments.contains("--potions") {

@@ -6,11 +6,20 @@ struct OverlayView: View {
     var inMenuBar = false
     var onQuit: () -> Void
     var onToggleMenuBar: () -> Void
+    var onShowLog: () -> Void = {}
     @AppStorage("showDetails") private var showDetails = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             header
+            if let m = tracker.map {
+                HStack(spacing: 4) {
+                    Image(systemName: m.town ? "house" : "map")
+                    Text(m.name).lineLimit(1).truncationMode(.tail)
+                }
+                .font(.system(size: 11)).foregroundStyle(.secondary)
+                .padding(.top, -4)
+            }
             if let r = tracker.last {
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(alignment: .firstTextBaseline) {
@@ -62,6 +71,9 @@ struct OverlayView: View {
                     if tracker.potionCost > 0 { row("Potion cost", "−" + tracker.potionCost.formatted()) }
                 }
                 .font(.system(size: 12))
+                Toggle("Keep numbers across maps", isOn: $tracker.keepAcrossMaps)
+                    .toggleStyle(.checkbox).font(.system(size: 11)).foregroundStyle(.secondary)
+                    .help("Off: a new map starts new numbers and logs the run. On: farm across maps as one run.")
             }
             HStack(spacing: 8) {
                 Button(tracker.running ? "Pause" : "Start") { tracker.toggle() }
@@ -70,6 +82,8 @@ struct OverlayView: View {
                 Button { tracker.reset() } label: { Image(systemName: "arrow.counterclockwise") }
                     .help("Reset")
                 Spacer()
+                Button { onShowLog() } label: { Image(systemName: "list.bullet.rectangle") }
+                    .buttonStyle(.borderless).help("Log of runs by map")
                 Button { onToggleMenuBar() } label: { Image(systemName: inMenuBar ? "macwindow" : "menubar.arrow.up.rectangle") }
                     .buttonStyle(.borderless)
                     .help(inMenuBar ? "Show as a floating window" : "Move to the menu bar")

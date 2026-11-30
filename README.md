@@ -20,5 +20,10 @@ Name a whole-window screenshot `…_expected-<exp>-<pct>.png` to have it checked
 
 ## Status
 
-Step 1 of 4 done: EXP/hr, last 5 min, time to level, auto-pause after 15 s without EXP.
-Next: mesos/hr, map log with reset on map change, potions/net mesos, party, compact shapes, hotkeys.
+Done: EXP/hr (session, last 5 min), time to level, auto-pause after 15 s without EXP; mesos/hr and net
+mesos/hr (inventory read with Vision), potions used and their cost (quick-slot bar: icon fingerprints and
+the game's count font, ported); map read from the minimap, a run logged per map (Log window: by map and
+by run, in ~/Library/Application Support/Maple EXP/runs.json); details dropdown; menu bar mode;
+hotkeys ⌥1 Start/Pause, ⌥2 Reset, ⌥3 details.
+
+Not yet: party detection, the controller quick-slot layout, fullscreen tested.
