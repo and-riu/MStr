@@ -54,6 +54,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     let tracker = Tracker()
     let capture = GameCapture()
     let reader = ExpReader()
+    let mesosReader = MesosReader()
+    lazy var potionReader = PotionReader(tableURL: Bundle.main.url(forResource: "potion_table", withExtension: "json"))
     var panel: OverlayPanel!
 
     func applicationDidFinishLaunching(_ note: Notification) {
@@ -102,17 +104,41 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func step() async {
         do {
-            let strip = try await capture.captureStrip()
+            let (img, titleBar) = try await capture.captureWindow()
             let prefer = tracker.last?.level
-            let reader = self.reader
-            let result = await Task.detached { reader.read(strip: strip, preferLevel: prefer) }.value
+            let reader = self.reader, mesosReader = self.mesosReader, potionReader = self.potionReader
+            let (result, mesos, slots) = await Task.detached { () -> (ExpReader.Result, Int64?, [PotionReader.Slot]?) in
+                let exp = ExpReader.strip(fromWindow: img).map { reader.read(strip: $0, preferLevel: prefer) }
+                    ?? ExpReader.Result(reading: nil, seen: "")
+                let mesos = mesosReader.read(img)
+                var slots: [PotionReader.Slot]?
+                if let px = Pixels(img) {
+                    let layout = GameLayout(width: Double(px.width), height: Double(px.height) - titleBar, top: titleBar)
+                    slots = potionReader.read(px, layout: layout)
+                }
+                return (exp, mesos, slots)
+            }.value
             tracker.update(result.reading, seen: result.seen)
+            tracker.updateMesos(mesos)
+            tracker.updatePotions(slots)
         } catch GameCapture.Failure.noPermission {
             tracker.noGame(permission: false)
         } catch {
             tracker.noGame(permission: true)
         }
     }
+}
+
+if CommandLine.arguments.contains("--potions") {
+    let reader = PotionReader(tableURL: SelfTest.potionTableURL)
+    for path in CommandLine.arguments.drop(while: { $0 != "--potions" }).dropFirst() {
+        guard let img = NSImage(contentsOfFile: path)?.cgImage(forProposedRect: nil, context: nil, hints: nil),
+              let px = Pixels(img) else { print("\(path): can't open"); continue }
+        let t0 = Date()
+        let slots = reader.read(px, layout: SelfTest.layout(for: px))
+        print((path as NSString).lastPathComponent, SelfTest.describe(slots), "[\(Int(Date().timeIntervalSince(t0) * 1000)) ms]")
+    }
+    exit(0)
 }
 
 if CommandLine.arguments.contains("--selftest") {

@@ -1,8 +1,9 @@
+import AppKit
 import CoreGraphics
 import Foundation
 import ScreenCaptureKit
 
-/// Finds the MapleStory window and captures the bottom strip of it (the status bar).
+/// Finds the MapleStory window and captures it.
 /// Captures only that window, so other windows on top of it (this overlay too) don't matter.
 final class GameCapture {
     enum Failure: Error { case noPermission, noWindow }
@@ -30,7 +31,8 @@ final class GameCapture {
         }
     }
 
-    func captureStrip() async throws -> CGImage {
+    /// The whole window, and the height of its title bar in pixels (0 in fullscreen).
+    func captureWindow() async throws -> (image: CGImage, titleBar: Double) {
         // Look the window up again every few seconds: it may have moved, resized or closed.
         if window == nil || Date().timeIntervalSince(lastLookup) > 5 {
             window = try await lookup()
@@ -39,15 +41,16 @@ final class GameCapture {
         guard let w = window else { throw Failure.noWindow }
         let filter = SCContentFilter(desktopIndependentWindow: w)
         let scale = CGFloat(filter.pointPixelScale)
-        let frac = ExpReader.stripFraction
         let cfg = SCStreamConfiguration()
-        cfg.sourceRect = CGRect(x: 0, y: w.frame.height * (1 - frac), width: w.frame.width, height: w.frame.height * frac)
         cfg.width = Int(w.frame.width * scale)
-        cfg.height = Int(w.frame.height * frac * scale)
+        cfg.height = Int(w.frame.height * scale)
         cfg.showsCursor = false
         cfg.ignoreShadowsSingleWindow = true
+        // A window as big as a screen is fullscreen: no title bar. Otherwise macOS's is 28 points.
+        let fullscreen = NSScreen.screens.contains { $0.frame.size == w.frame.size }
         do {
-            return try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: cfg)
+            let img = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: cfg)
+            return (img, fullscreen ? 0 : 28 * Double(scale))
         } catch {
             window = nil   // closed or minimized: find it again next time
             if !CGPreflightScreenCaptureAccess() { throw Failure.noPermission }

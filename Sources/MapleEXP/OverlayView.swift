@@ -30,6 +30,17 @@ struct OverlayView: View {
                 row("Time", Self.clock(tracker.activeSeconds))
             }
             .font(.system(size: 12))
+            Divider()
+            Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 4) {
+                row("Mesos / hr", tracker.mesosSeen ? Self.big(tracker.mesosPerHour) : (tracker.running && tracker.mesos == nil ? "open inventory" : "—"))
+                row("Net / hr", tracker.mesosSeen ? Self.big(tracker.netMesosPerHour) : "—")
+                row("Mesos", tracker.mesosSeen ? Self.signed(tracker.mesosGained) : (tracker.mesos.map { $0.formatted() } ?? "—"))
+                ForEach(tracker.potionsUsed.sorted { $0.key < $1.key }, id: \.key) { name, n in
+                    row(name, "×\(n)")
+                }
+                if tracker.potionCost > 0 { row("Potion cost", "−" + tracker.potionCost.formatted()) }
+            }
+            .font(.system(size: 12))
             HStack(spacing: 8) {
                 Button(tracker.running ? "Pause" : "Start") { tracker.toggle() }
                     .buttonStyle(.borderedProminent)
@@ -89,6 +100,10 @@ struct OverlayView: View {
         case 10_000...: return String(format: "%.1fk", v / 1_000)
         default: return Int(v).formatted()
         }
+    }
+
+    static func signed(_ v: Int64) -> String {
+        v > 0 ? "+" + v.formatted() : v.formatted()
     }
 
     static func duration(_ s: Double?) -> String {

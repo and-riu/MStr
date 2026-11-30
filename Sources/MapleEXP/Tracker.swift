@@ -25,6 +25,18 @@ final class Tracker: ObservableObject {
     private var history: [(active: TimeInterval, gained: Int64)] = []
     private var pendingJump: Int64?
 
+    // Mesos (read while the inventory is open) and potions (from the quick-slot bar)
+    @Published private(set) var mesos: Int64?                 // the last mesos read
+    @Published private(set) var mesosGained: Int64 = 0        // change while tracking (spending counts against it)
+    @Published private(set) var mesosSeen = false             // read at least once while tracking
+    @Published private(set) var potionsUsed: [String: Int] = [:]
+    @Published private(set) var potionCost: Int64 = 0
+    private var lastMesos: Int64?
+    private var pendingMesos: Int64?
+    private struct Stack { var item: String; var price: Int; var count: Int; var at: Date }
+    private var stacks: [Int: Stack] = [:]                   // by slot index
+    private var pendingCounts: [Int: (item: String, count: Int)] = [:]
+
     // MARK: numbers for the view
 
     var ratePerHour: Double? {
@@ -37,6 +49,14 @@ final class Tracker: ObservableObject {
         let start = activeSeconds - Self.recentWindow
         let base = history.last(where: { $0.active <= start })?.gained ?? history.first?.gained ?? 0
         return Double(gained - base) / Self.recentWindow * 3600
+    }
+
+    var mesosPerHour: Double? {
+        activeSeconds >= 20 && mesosSeen ? Double(mesosGained) / activeSeconds * 3600 : nil
+    }
+
+    var netMesosPerHour: Double? {
+        activeSeconds >= 20 && mesosSeen ? Double(mesosGained - potionCost) / activeSeconds * 3600 : nil
     }
 
     var secondsToLevel: Double? {
@@ -54,6 +74,7 @@ final class Tracker: ObservableObject {
         lastGainAt = now
         activeAtLastGain = activeSeconds
         lastTotal = last?.total
+        lastMesos = mesos
     }
 
     func reset() {
@@ -66,6 +87,11 @@ final class Tracker: ObservableObject {
         lastGainAt = Date()
         lastTotal = last?.total
         pendingJump = nil
+        mesosGained = 0
+        mesosSeen = false
+        lastMesos = mesos
+        potionsUsed = [:]
+        potionCost = 0
     }
 
     // MARK: input
@@ -111,6 +137,47 @@ final class Tracker: ObservableObject {
         history.append((activeSeconds, gained))
         if let cut = history.firstIndex(where: { $0.active >= activeSeconds - Self.recentWindow - 60 }), cut > 1 {
             history.removeFirst(cut - 1)
+        }
+    }
+
+    /// The mesos in the inventory (nil while it's closed). A new value counts once it's read twice in a row.
+    func updateMesos(_ value: Int64?) {
+        guard let value else { pendingMesos = nil; return }
+        guard value == pendingMesos || value == mesos else { pendingMesos = value; return }
+        pendingMesos = nil
+        mesos = value
+        guard running else { lastMesos = value; return }
+        if let prev = lastMesos { mesosGained += value - prev }
+        lastMesos = value
+        mesosSeen = true
+    }
+
+    static let drinkRate = 4.0      // the most one stack can lose in a second (original: 2.75 holding the key)
+
+    /// The quick-slot bar's potions (nil when the bar isn't in sight). A count counts once it's read
+    /// twice in a row; a drop in a stack is potions used, a rise is a restock.
+    func updatePotions(_ slots: [PotionReader.Slot]?, now: Date = Date()) {
+        guard let slots else { return }
+        for slot in slots {
+            guard let item = slot.item, let count = slot.count else {
+                if slot.item == nil { stacks[slot.index] = nil; pendingCounts[slot.index] = nil }
+                continue
+            }
+            if let old = stacks[slot.index], old.item == item, old.count == count { pendingCounts[slot.index] = nil; continue }
+            guard let p = pendingCounts[slot.index], p.item == item, p.count == count else {
+                pendingCounts[slot.index] = (item, count)
+                continue
+            }
+            pendingCounts[slot.index] = nil
+            if running, let old = stacks[slot.index], old.item == item, count < old.count {
+                let drop = old.count - count
+                let allowed = Int(Self.drinkRate * min(max(now.timeIntervalSince(old.at), 2), 60))
+                if drop <= allowed {
+                    potionsUsed[item, default: 0] += drop
+                    potionCost += Int64(drop * (slot.price ?? 0))
+                }
+            }
+            stacks[slot.index] = Stack(item: item, price: slot.price ?? 0, count: count, at: now)
         }
     }
 

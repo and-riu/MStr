@@ -14,6 +14,7 @@ rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp .build/release/MapleEXP "$APP/Contents/MacOS/MapleEXP"
 cp Info.plist "$APP/Contents/Info.plist"
+cp Resources/* "$APP/Contents/Resources/"
 
 xattr -cr "$APP"
 IDENTITY="${SIGN_IDENTITY:-Apple Development}"
