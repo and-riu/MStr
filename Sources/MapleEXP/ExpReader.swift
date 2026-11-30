@@ -18,7 +18,12 @@ enum ExpParser {
         func digits<S: Sequence>(_ s: S) -> [Character] where S.Element == Character {
             s.compactMap { ch in
                 if ch.isASCII && ch.isNumber { return ch }
-                if ch == "O" || ch == "o" { return "0" }
+                switch ch {           // letters Vision mistakes for digits
+                case "O", "o", "D": return "0"
+                case "S", "s": return "5"
+                case "B": return "8"
+                default: break
+                }
                 return nil
             }
         }
@@ -36,16 +41,19 @@ enum ExpParser {
                 splits.append((d, dec))
             }
         }
-        var found: [ExpReading] = []
+        var found: [(reading: ExpReading, exact: Bool)] = []
         for (rest, dec) in splits {
             found += candidates(rest: rest, dec: dec, preferLevel: preferLevel)
         }
-        if let p = preferLevel, let r = found.first(where: { $0.level == p || $0.level == p + 1 }) { return r }
-        return found.first
+        // An exact fit always beats a loose one, whatever level was being tracked.
+        let exact = found.filter(\.exact).map(\.reading)
+        let pool = exact.isEmpty ? found.map(\.reading) : exact
+        if let p = preferLevel, let r = pool.first(where: { $0.level == p || $0.level == p + 1 }) { return r }
+        return pool.first
     }
 
-    private static func candidates(rest: [Character], dec: Int, preferLevel: Int?) -> [ExpReading] {
-        var found: [ExpReading] = []
+    private static func candidates(rest: [Character], dec: Int, preferLevel: Int?) -> [(reading: ExpReading, exact: Bool)] {
+        var found: [(reading: ExpReading, exact: Bool)] = []
         // (percent digits before the decimal point, characters of junk between EXP and percent)
         for (k, j) in [(2, 0), (2, 1), (1, 0), (1, 1)] {
             guard rest.count >= k + j + 1 else { continue }
@@ -57,13 +65,16 @@ enum ExpParser {
             let expDigits = rest.dropLast(k + j)
             if expDigits.count > 1 && expDigits.first == "0" { continue }
             guard expDigits.count <= 12, let exp = Int64(String(expDigits)), exp > 0 else { continue }
-            let levels = ExpTable.levels(exp: exp, pct: pct)
+            // Strict: the percent must be exp/need rounded to 2 decimals. The looser table check only
+            // keeps a reading at the level already being tracked (in case a table value is slightly off).
+            let exact = ExpTable.exactLevels(exp: exp, pct: pct)
             let level: Int?
-            if let p = preferLevel, levels.contains(p) { level = p }
-            else if let p = preferLevel, levels.contains(p + 1) { level = p + 1 }
-            else if levels.count == 1 { level = levels[0] }
+            if let p = preferLevel, exact.contains(p) { level = p }
+            else if let p = preferLevel, exact.contains(p + 1) { level = p + 1 }
+            else if exact.count == 1 { level = exact[0] }
+            else if let p = preferLevel, exact.isEmpty, ExpTable.levels(exp: exp, pct: pct).contains(p) { level = p }
             else { level = nil }
-            if let level { found.append(ExpReading(level: level, exp: exp, pct: pct)) }
+            if let level { found.append((ExpReading(level: level, exp: exp, pct: pct), !exact.isEmpty)) }
         }
         return found
     }
@@ -79,16 +90,45 @@ final class ExpReader {
         let seen: String   // what Vision read after "EXP" (for the status line and debugging)
     }
 
-    /// `strip` is the bottom of the game window (see stripFraction).
+    /// Where the EXP text was last found, in the strip (Vision's normalized coordinates, origin bottom-left).
+    private var expBox: CGRect?
+
+    /// `strip` is the bottom of the game window (see stripFraction). Vision misses the bar now and then
+    /// when the strip is busy (chat, background), so it tries a tight crop around where EXP was last
+    /// found, then the bottom 70%, 50% and all of the strip.
     func read(strip: CGImage, preferLevel: Int?) -> Result {
-        let big = Self.upscale(strip, by: 2) ?? strip
+        var crops: [CGRect] = []
+        if let b = expBox {
+            let x0 = max(0, b.minX - 0.02), x1 = min(1, b.maxX + 0.05)
+            let y0 = max(0, b.minY - b.height * 0.8), y1 = min(1, b.maxY + b.height * 0.8)
+            crops.append(CGRect(x: x0, y: y0, width: x1 - x0, height: y1 - y0))
+        }
+        crops += [0.7, 0.5, 1.0].map { CGRect(x: 0, y: 0, width: 1, height: $0) }
+        var seen = ""
+        for crop in crops {
+            let px = CGRect(x: crop.minX * CGFloat(strip.width), y: (1 - crop.maxY) * CGFloat(strip.height),
+                            width: crop.width * CGFloat(strip.width), height: crop.height * CGFloat(strip.height)).integral
+            guard let part = strip.cropping(to: px) else { continue }
+            let (reading, text, box) = readOnce(part, preferLevel: preferLevel)
+            if seen.isEmpty { seen = text }
+            if let reading, let box {
+                expBox = CGRect(x: crop.minX + box.minX * crop.width, y: crop.minY + box.minY * crop.height,
+                                width: box.width * crop.width, height: box.height * crop.height)
+                return Result(reading: reading, seen: text)
+            }
+        }
+        return Result(reading: nil, seen: seen)
+    }
+
+    private func readOnce(_ img: CGImage, preferLevel: Int?) -> (ExpReading?, String, CGRect?) {
+        let big = Self.upscale(img, by: 2) ?? img
         let request = VNRecognizeTextRequest()
         request.recognitionLevel = .accurate
         request.usesLanguageCorrection = false
         do {
             try VNImageRequestHandler(cgImage: big, options: [:]).perform([request])
         } catch {
-            return Result(reading: nil, seen: "")
+            return (nil, "", nil)
         }
         let obs = (request.results ?? []).sorted { $0.boundingBox.minX < $1.boundingBox.minX }
         var seen = ""
@@ -96,20 +136,23 @@ final class ExpReader {
             for cand in o.topCandidates(3) {
                 guard let r = cand.string.range(of: "[EF][XK][PF]", options: [.regularExpression, .caseInsensitive]) else { continue }
                 var tail = String(cand.string[r.upperBound...])
+                var box = o.boundingBox
                 // Vision may split "EXP" and its numbers into two boxes: add the next box on the same line.
                 if !tail.contains("%"), i + 1 < obs.count {
                     let n = obs[i + 1]
                     if abs(n.boundingBox.midY - o.boundingBox.midY) < o.boundingBox.height * 0.6 {
                         tail += n.topCandidates(1).first?.string ?? ""
+                        box = box.union(n.boundingBox)
                     }
                 }
-                if seen.isEmpty { seen = tail.trimmingCharacters(in: .whitespaces) }
+                let text = tail.trimmingCharacters(in: .whitespaces)
+                if seen.isEmpty { seen = text }
                 if let reading = ExpParser.parse(tail, preferLevel: preferLevel) {
-                    return Result(reading: reading, seen: tail.trimmingCharacters(in: .whitespaces))
+                    return (reading, text, box)
                 }
             }
         }
-        return Result(reading: nil, seen: seen)
+        return (nil, seen, nil)
     }
 
     /// Crops the status-bar strip off a whole-window image (for tests with screenshots).

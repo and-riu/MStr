@@ -32,6 +32,15 @@ enum ExpTable {
         before[level - 1] + exp
     }
 
+    /// Levels where `exp` is exactly `pct`% once rounded to 2 decimals, as the bar shows it
+    /// (50,357 of 138,666 = 36.3153% shows as 36.32%). Much stricter than `levels`.
+    static func exactLevels(exp: Int64, pct: Double) -> [Int] {
+        need.indices.compactMap { i in
+            let n = need[i]
+            return exp < n && abs(Double(exp) * 100 / Double(n) - pct) <= 0.006 ? i + 1 : nil
+        }
+    }
+
     /// Levels whose requirement fits `exp` at `pct`% (the bar shows 2 decimals).
     /// A misread almost never fits, so readings that don't are thrown away.
     static func levels(exp: Int64, pct: Double) -> [Int] {

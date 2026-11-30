@@ -90,6 +90,9 @@ final class Tracker: ObservableObject {
         let delta = reading.total - prev
         if delta == 0 { return }
         let limit = reading.need
+        // The percent only pins the EXP down to about need/10,000 (±7 EXP at level 33), so a digit
+        // misread within that (55,813 read as 55,819 and back) is noise, not EXP lost.
+        if delta < 0 && -delta <= max(2, limit / 5_000) { return }
         if delta > limit || delta < -limit / 5 {
             // Too big a jump for one second (another character, or a misread that still fit the table):
             // take it as the new starting point once it's read twice in a row.

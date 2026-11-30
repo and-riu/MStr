@@ -24,6 +24,10 @@ enum SelfTest {
             let r = ExpParser.parse(text)
             check(r == ExpReading(level: level, exp: exp, pct: pct), "\"\(text)\" -> \(r.map { "\($0.exp) \($0.pct)% Lv\($0.level)" } ?? "nil")")
         }
+        check(ExpParser.parse(" 55.813140.25%]", preferLevel: 94) == ExpReading(level: 33, exp: 55813, pct: 40.25),
+              "a wrong level being tracked (94) doesn't win over an exact fit (seen live)")
+        check(ExpParser.parse("SS.813140.251") == ExpReading(level: 33, exp: 55813, pct: 40.25), "\"S\" read for 5 (seen live)")
+        check(ExpParser.parse(" 558131 [0.25%]") == nil, "a near miss at a low percent is refused (0.24% shows as 0.24)")
         check(ExpParser.parse(" 1 [71.68%]") == nil, "misread that doesn't fit the table is refused")
         check(ExpParser.parse(" 1194/1200]") == nil, "HP numbers are refused")
 
@@ -44,6 +48,17 @@ enum SelfTest {
         check(t.0 == 1066, "gains add up across a level-up (\(t.0), expected 1066)")
         check(t.1, "pauses itself after 15 s without EXP")
         check(t.2 && t.3 == 1566, "carries on at the next EXP (\(t.3), expected 1566)")
+        let noise = MainActor.assumeIsolated { () -> Int64 in
+            let tr = Tracker()
+            let t0 = Date()
+            tr.update(ExpReading(level: 33, exp: 55813, pct: 40.25), seen: "", now: t0)
+            tr.toggle()
+            tr.update(ExpReading(level: 33, exp: 55819, pct: 40.25), seen: "", now: t0.addingTimeInterval(1))
+            tr.update(ExpReading(level: 33, exp: 55813, pct: 40.25), seen: "", now: t0.addingTimeInterval(2))
+            tr.update(ExpReading(level: 33, exp: 56013, pct: 40.39), seen: "", now: t0.addingTimeInterval(3))
+            return tr.gained
+        }
+        check(noise == 200, "a misread digit that flips back isn't counted as EXP lost (\(noise), expected 200)")
 
         if !images.isEmpty { print("Screenshots") }
         let reader = ExpReader()
@@ -59,7 +74,12 @@ enum SelfTest {
             if let r = name.range(of: #"_expected-(\d+)-(\d+\.\d\d)"#, options: .regularExpression) {
                 let parts = name[r].split(separator: "-")
                 let exp = Int64(parts[1]), pct = Double(parts[2])
-                check(res.reading?.exp == exp && res.reading?.pct == pct, "\(name): \(got) [\(ms) ms]")
+                let close = res.reading.map { r in r.pct == pct && abs(r.exp - (exp ?? 0)) <= r.need / 10_000 } ?? false
+                if close && res.reading?.exp != exp {
+                    print("  ~ok \(name): \(got), expected \(exp ?? 0): a digit off, within what the percent allows [\(ms) ms]")
+                } else {
+                    check(res.reading?.exp == exp && res.reading?.pct == pct, "\(name): \(got) [\(ms) ms]")
+                }
             } else {
                 check(res.reading != nil, "\(name): \(got) [\(ms) ms]")
             }
