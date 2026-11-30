@@ -2,8 +2,51 @@ import AppKit
 import SwiftUI
 
 /// A panel that floats over the game without taking focus away from it.
+/// Dragging anywhere on it moves it (SwiftUI content swallows the usual "move by background"),
+/// and it may go anywhere, over the menu bar or partly off screen included.
 final class OverlayPanel: NSPanel {
     override var canBecomeKey: Bool { true }
+
+    private var dragStartMouse: NSPoint?
+    private var dragStartOrigin: NSPoint = .zero
+    private var dragging = false
+
+    override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect { frameRect }
+
+    override func sendEvent(_ event: NSEvent) {
+        switch event.type {
+        case .leftMouseDown:
+            dragStartMouse = NSEvent.mouseLocation
+            dragStartOrigin = frame.origin
+            dragging = false
+        case .leftMouseDragged:
+            if let start = dragStartMouse {
+                let now = NSEvent.mouseLocation
+                if !dragging && hypot(now.x - start.x, now.y - start.y) > 3 { dragging = true }
+                if dragging {
+                    setFrameOrigin(NSPoint(x: dragStartOrigin.x + now.x - start.x, y: dragStartOrigin.y + now.y - start.y))
+                    return
+                }
+            }
+        case .leftMouseUp:
+            dragStartMouse = nil
+            if dragging {
+                dragging = false
+                // Let a button under the pointer see the release away from itself, so a drag never clicks it.
+                if let up = NSEvent.mouseEvent(with: .leftMouseUp, location: NSPoint(x: -10_000, y: -10_000),
+                                               modifierFlags: event.modifierFlags, timestamp: event.timestamp,
+                                               windowNumber: windowNumber, context: nil,
+                                               eventNumber: event.eventNumber, clickCount: event.clickCount, pressure: 0) {
+                    super.sendEvent(up)
+                }
+                saveFrame(usingName: "MapleEXPPanel")
+                return
+            }
+        default:
+            break
+        }
+        super.sendEvent(event)
+    }
 }
 
 @MainActor
