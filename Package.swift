@@ -2,10 +2,10 @@
 import PackageDescription
 
 let package = Package(
-    name: "MapleEXP",
+    name: "MStr",
     platforms: [.macOS(.v14)],
     targets: [
-        .executableTarget(name: "MapleEXP", path: "Sources/MapleEXP"),
+        .executableTarget(name: "MStr", path: "Sources/MStr"),
     ],
     swiftLanguageModes: [.v5]
 )

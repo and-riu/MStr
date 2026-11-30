@@ -1,7 +1,7 @@
 import AppKit
 import Foundation
 
-/// `MapleEXP --selftest [window screenshots…]`: checks the parser and the tracker, then reads each
+/// `MStr --selftest [window screenshots…]`: checks the parser and the tracker, then reads each
 /// screenshot (a whole MapleStory window). Name a screenshot "…_expected-<exp>-<pct>.png" to check its result.
 enum SelfTest {
     static func run(images: [String]) -> Bool {
@@ -138,6 +138,34 @@ enum SelfTest {
             return out
         }()
         check(held == ["3", "3h", "3h", "3h", "3h", "1"], "party: a count is kept while the list is gone a moment, then solo (\(held))")
+        print("Migration")
+        let mig: (moved: Bool, keptNew: Bool, settings: Bool, notOverwritten: Bool) = {
+            let fm = FileManager.default
+            let root = fm.temporaryDirectory.appendingPathComponent("mstr-migration-\(UUID().uuidString)")
+            defer { try? fm.removeItem(at: root) }
+            func write(_ dir: String, _ text: String) {
+                let d = root.appendingPathComponent(dir)
+                try? fm.createDirectory(at: d, withIntermediateDirectories: true)
+                try? text.write(to: d.appendingPathComponent("runs.json"), atomically: true, encoding: .utf8)
+            }
+            func read(_ dir: String) -> String? { try? String(contentsOf: root.appendingPathComponent(dir).appendingPathComponent("runs.json"), encoding: .utf8) }
+            let suite = "mstr-selftest-\(UUID().uuidString)"
+            let defaults = UserDefaults(suiteName: suite)!
+            defer { defaults.removePersistentDomain(forName: suite) }
+            defaults.set(true, forKey: "menuBarMode")
+            write("Maple EXP", "old")
+            Migration.run(appSupport: root, oldSettings: ["showDetails": true, "menuBarMode": false, "NSWindow Frame MapleEXPPanel": "1 2 3 4"], newDefaults: defaults)
+            let moved = read("MStr") == "old" && !fm.fileExists(atPath: root.appendingPathComponent("Maple EXP").path)
+            let settings = defaults.bool(forKey: "showDetails") && defaults.string(forKey: "NSWindow Frame MapleEXPPanel") == "1 2 3 4"
+            let notOverwritten = defaults.bool(forKey: "menuBarMode")
+            write("Maple EXP", "older")         // both folders there (a second launch, or both apps used): MStr's stays
+            Migration.run(appSupport: root, oldSettings: nil, newDefaults: defaults)
+            return (moved, read("MStr") == "old" && read("Maple EXP") == "older", settings, notOverwritten)
+        }()
+        check(mig.moved, "migration moves the old folder when MStr's is missing")
+        check(mig.keptNew, "migration never overwrites MStr's data")
+        check(mig.settings, "migration copies the old settings (details, panel position)")
+        check(mig.notOverwritten, "migration doesn't overwrite a setting MStr already has")
         let mapReader = MapReader(listURL: resourceURL("maps", "txt"))
         check(mapReader.list.find("Over the WaIl")?.name == "Over the Wall", "a map name with a misread letter snaps to the list")
         check(mapReader.list.find("Perion")?.town == true && mapReader.list.find("Hidden Street") == nil, "towns are known; street names aren't maps")

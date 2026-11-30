@@ -149,7 +149,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let menu = NSMenu()
             menu.addItem(withTitle: "Show as Floating Window", action: #selector(leaveMenuBar), keyEquivalent: "").target = self
             menu.addItem(.separator())
-            menu.addItem(withTitle: "Quit Maple EXP", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+            menu.addItem(withTitle: "Quit MStr", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
             statusItem?.menu = menu
             sender.performClick(nil)
             statusItem?.menu = nil
@@ -177,7 +177,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func showLog() {
         if logWindow == nil {
             let w = NSWindow(contentViewController: NSHostingController(rootView: LogView(log: RunLog.shared)))
-            w.title = "Maple EXP Log"
+            w.title = "MStr Log"
             w.setContentSize(NSSize(width: 820, height: 420))
             w.setFrameAutosaveName("MapleEXPLog")
             w.isReleasedWhenClosed = false
@@ -288,6 +288,7 @@ if CommandLine.arguments.contains("--selftest") {
 }
 
 MainActor.assumeIsolated {
+    Migration.run()             // before anything reads the settings or the run log
     let app = NSApplication.shared
     let delegate = AppDelegate()
     app.delegate = delegate
