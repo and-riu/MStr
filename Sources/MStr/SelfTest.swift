@@ -173,6 +173,17 @@ enum SelfTest {
         check(ExpReader.job(in: "A ssassin") == "Assassin" && ExpReader.job(in: "Wispr") == nil, "job read from the status bar")
         check(noise == 200, "a misread digit that flips back isn't counted as EXP lost (\(noise), expected 200)")
 
+        // A browser tab about the game (like a Reddit post about MStr) has "MapleStory" in its title too,
+        // and can be the bigger window.
+        let game = GameCapture.Candidate(title: "MapleStory", app: "MapleStory Classic World", width: 1024, height: 796)
+        let tab = GameCapture.Candidate(title: "MapleStory Classic World EXP tracker for Mac : r/macgaming", app: "Safari", width: 1352, height: 849)
+        let wine = GameCapture.Candidate(title: "MapleStory", app: "wine64-preloader", width: 1024, height: 796)
+        let launcher = GameCapture.Candidate(title: "MapleStory Launcher", app: "MapleStory Launcher", width: 900, height: 600)
+        check(GameCapture.pick([tab, game]) == 1, "the game window wins over a bigger browser tab that mentions MapleStory")
+        check(GameCapture.pick([tab]) == nil, "a browser tab alone isn't the game")
+        check(GameCapture.pick([tab, wine]) == 1, "the game under another Wine wrapper is still found by its title")
+        check(GameCapture.pick([launcher]) == nil, "the launcher isn't the game")
+
         if !images.isEmpty { print("Screenshots") }
         let reader = ExpReader()
         let potionReader = PotionReader(tableURL: potionTableURL)

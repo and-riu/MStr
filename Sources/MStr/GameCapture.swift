@@ -11,20 +11,40 @@ final class GameCapture {
     private var window: SCWindow?
     private var lastLookup = Date.distantPast
 
-    private func isGame(_ w: SCWindow) -> Bool {
-        let title = w.title ?? ""
-        let app = w.owningApplication?.applicationName ?? ""
+    /// What picking the game needs to know about a window.
+    struct Candidate {
+        var title: String
+        var app: String
+        var width: Double
+        var height: Double
+    }
+
+    /// The game's own app (Nexon's Mac client), or a window titled just "MapleStory" (the game under another
+    /// Wine wrapper). Not any window that mentions it: a browser tab about the game has it in its title too.
+    static func isGame(_ c: Candidate) -> Bool {
+        let title = c.title.trimmingCharacters(in: .whitespaces)
+        let ownApp = c.app.localizedCaseInsensitiveContains("MapleStory")
         return title.localizedCaseInsensitiveContains("MapleStory")
-            && !title.localizedCaseInsensitiveContains("Launcher")
-            && !app.localizedCaseInsensitiveContains("Launcher")
-            && w.owningApplication?.processID != getpid()
-            && w.frame.width >= 400 && w.frame.height >= 300
+            && (ownApp || title.caseInsensitiveCompare("MapleStory") == .orderedSame)
+            && !c.title.localizedCaseInsensitiveContains("Launcher")
+            && !c.app.localizedCaseInsensitiveContains("Launcher")
+            && c.width >= 400 && c.height >= 300
+    }
+
+    /// The index of the game's window among `windows`, the biggest if there are several.
+    static func pick(_ windows: [Candidate]) -> Int? {
+        windows.indices.filter { isGame(windows[$0]) }.max { windows[$0].width * windows[$0].height < windows[$1].width * windows[$1].height }
     }
 
     private func lookup() async throws -> SCWindow? {
         do {
             let content = try await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: true)
-            return content.windows.filter(isGame).max { $0.frame.width * $0.frame.height < $1.frame.width * $1.frame.height }
+            let others = content.windows.filter { $0.owningApplication?.processID != getpid() }
+            let candidates = others.map {
+                Candidate(title: $0.title ?? "", app: $0.owningApplication?.applicationName ?? "",
+                          width: $0.frame.width, height: $0.frame.height)
+            }
+            return Self.pick(candidates).map { others[$0] }
         } catch {
             if !CGPreflightScreenCaptureAccess() { throw Failure.noPermission }
             throw error
