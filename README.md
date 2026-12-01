@@ -32,6 +32,10 @@ Needs a Mac with Apple Silicon (M1 or later) and macOS 14 or later.
    Recording), then quit and reopen MStr.
 4. Start the game, then press **Start** (or ⌥1).
 
+**Updating:** drag the new MStr over the old one. Each version has a new signature, so macOS doesn't
+recognize the old permission: in Screen & System Audio Recording, remove MStr (**–**), open MStr, allow
+it again, then quit and reopen it.
+
 ## Build from source
 
     ./build.sh            # build + self-test, signed with your Apple Development certificate
