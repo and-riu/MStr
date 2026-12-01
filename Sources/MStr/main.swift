@@ -213,6 +213,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func step() async {
+        // Without Screen Recording, every ScreenCaptureKit call shows macOS's permission prompt again:
+        // once a second from this loop. Launch already asked once; leave ScreenCaptureKit alone until it's allowed.
+        // (Happens when the allowed copy and the running copy are signed differently, e.g. an old build.)
+        guard CGPreflightScreenCaptureAccess() else {
+            tracker.noGame(permission: false)
+            return
+        }
         do {
             let (img, titleBar) = try await capture.captureWindow()
             let prefer = tracker.last?.level
