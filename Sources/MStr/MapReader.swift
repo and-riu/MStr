@@ -30,7 +30,9 @@ struct MapList {
 
     /// The list's entry for a name as read: the same letters, or one clear match a letter or two away.
     func find(_ read: String) -> Entry? {
-        let k = Self.key(read)
+        // Vision reads the game's "I" as "!" or "|" now and then ("The Burnt Land III" as "…!!!I"): dropped
+        // as punctuation, that left "…I", another map.
+        let k = Self.key(read.replacingOccurrences(of: "!", with: "I").replacingOccurrences(of: "|", with: "I"))
         guard k.count >= 3 else { return nil }
         if let e = byKey[k] { return e }
         var best: (Int, Entry)?, second = Int.max

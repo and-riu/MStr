@@ -24,6 +24,9 @@ final class Tracker: ObservableObject {
     private var activeAtLastGain: TimeInterval = 0
     private var history: [(active: TimeInterval, gained: Int64)] = []
     private var pendingJump: Int64?
+    private var pendingJumpCount = 0
+    /// Reads in a row a far-off total needs before it's taken as the new starting point (another character).
+    static let jumpConfirm = 3
 
     // Mesos (read while the inventory is open) and potions (from the quick-slot bar)
     @Published private(set) var mesos: Int64?                 // the last mesos read
@@ -54,6 +57,9 @@ final class Tracker: ObservableObject {
     }
     var onRunFinished: ((Run) -> Void)?
     private var pendingMap: String?
+    private var pendingMapCount = 0
+    /// Reads in a row (one every 3 s) a new map needs: Vision misreads a name now and then, sometimes twice running.
+    static let mapConfirm = 3
     private var runStarted = Date()
     private var runMaps: Set<String> = []
     private var pendingCounts: [Int: (item: String, count: Int)] = [:]
@@ -157,15 +163,17 @@ final class Tracker: ObservableObject {
 
         let delta = reading.total - prev
         if delta == 0 { return }
-        let limit = reading.need
+        // The level being tracked sets what's plausible: a misread can fit the table exactly at a far higher
+        // level (any 6 digits at 0.02% fit level 98's 4.5 billion), and that level's need allows anything.
+        let limit = min(reading.need, ExpTable.need(level: ExpTable.level(total: prev)) ?? reading.need)
         // The percent only pins the EXP down to about need/10,000 (±7 EXP at level 33), so a digit
         // misread within that (55,813 read as 55,819 and back) is noise, not EXP lost.
         if delta < 0 && -delta <= max(2, limit / 5_000) { return }
         if delta > limit || delta < -limit / 5 {
             // Too big a jump for one second (another character, or a misread that still fit the table):
-            // take it as the new starting point once it's read twice in a row.
-            if pendingJump == reading.total { lastTotal = reading.total; pendingJump = nil }
-            else { pendingJump = reading.total }
+            // take it as the new starting point once it's read the same a few times in a row.
+            if pendingJump == reading.total { pendingJumpCount += 1 } else { pendingJump = reading.total; pendingJumpCount = 1 }
+            if pendingJumpCount >= Self.jumpConfirm { lastTotal = reading.total; pendingJump = nil }
             return
         }
         pendingJump = nil
@@ -183,11 +191,13 @@ final class Tracker: ObservableObject {
     }
 
     /// The map read off the minimap (nil: not looked at this time, or not readable). A new map counts
-    /// once it's read twice in a row; changing maps ends the run.
+    /// once it's read `mapConfirm` times in a row; changing maps ends the run.
     func updateMap(_ entry: MapList.Entry?, now: Date = Date()) {
-        guard let entry, entry.name != map?.name else { if entry != nil { pendingMap = nil }; return }
-        guard pendingMap == entry.name else { pendingMap = entry.name; return }
+        guard let entry, entry.name != map?.name else { if entry != nil { pendingMap = nil; pendingMapCount = 0 }; return }
+        if pendingMap == entry.name { pendingMapCount += 1 } else { pendingMap = entry.name; pendingMapCount = 1 }
+        guard pendingMapCount >= Self.mapConfirm else { return }
         pendingMap = nil
+        pendingMapCount = 0
         let first = map == nil
         if running && !first {
             if keepAcrossMaps {

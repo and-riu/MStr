@@ -23,6 +23,11 @@ enum ExpTable {
         return out
     }()
 
+    /// The level a lifetime total falls in.
+    static func level(total: Int64) -> Int {
+        (before.lastIndex { $0 <= total } ?? 0) + 1
+    }
+
     static func need(level: Int) -> Int64? {
         (1...need.count).contains(level) ? need[level - 1] : nil
     }

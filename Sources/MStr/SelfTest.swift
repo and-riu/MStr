@@ -91,18 +91,18 @@ enum SelfTest {
             let corner = MapList.Entry(name: "Perion Street Corner", key: "perionstreetcorner", town: false)
             let perion = MapList.Entry(name: "Perion", key: "perion", town: true)
             @MainActor func exp(_ e: Int64, _ t: Double) { tr.update(ExpReading(level: 33, exp: e, pct: Double(e) * 100 / 138666), seen: "", now: t0.addingTimeInterval(t)) }
-            tr.updateMap(wall, now: t0); tr.updateMap(wall, now: t0)
+            tr.updateMap(wall, now: t0); tr.updateMap(wall, now: t0); tr.updateMap(wall, now: t0)
             exp(60000, 0); tr.toggle()
             for i in 1...9 { exp(60000 + Int64(i) * 100, Double(i) * 10) }                // 90 s, +900
-            tr.updateMap(corner, now: t0.addingTimeInterval(95)); tr.updateMap(corner, now: t0.addingTimeInterval(96))
+            tr.updateMap(corner, now: t0.addingTimeInterval(95)); tr.updateMap(corner, now: t0.addingTimeInterval(96)); tr.updateMap(corner, now: t0.addingTimeInterval(96))
             let afterChange = tr.gained
             exp(61000, 100); exp(61100, 110)                                               // 10 s: too short to log
-            tr.updateMap(perion, now: t0.addingTimeInterval(115)); tr.updateMap(perion, now: t0.addingTimeInterval(116))
+            tr.updateMap(perion, now: t0.addingTimeInterval(115)); tr.updateMap(perion, now: t0.addingTimeInterval(116)); tr.updateMap(perion, now: t0.addingTimeInterval(116))
             for i in 1...8 { exp(61100 + Int64(i) * 50, 116 + Double(i) * 10) }             // in town: not logged
             tr.reset()
             tr.keepAcrossMaps = true
             for i in 1...4 { exp(61600 + Int64(i) * 100, 200 + Double(i) * 10) }
-            tr.updateMap(wall, now: t0.addingTimeInterval(245)); tr.updateMap(wall, now: t0.addingTimeInterval(246))
+            tr.updateMap(wall, now: t0.addingTimeInterval(245)); tr.updateMap(wall, now: t0.addingTimeInterval(246)); tr.updateMap(wall, now: t0.addingTimeInterval(246))
             for i in 5...8 { exp(61600 + Int64(i) * 100, 200 + Double(i) * 10) }
             tr.finishRun()
             return logged.map { "\($0.map) \($0.exp)" } + ["after change \(afterChange)"]
@@ -169,6 +169,49 @@ enum SelfTest {
         check(mig.notOverwritten, "migration doesn't overwrite a setting MStr already has")
         let mapReader = MapReader(listURL: resourceURL("maps", "txt"))
         check(mapReader.list.find("Over the WaIl")?.name == "Over the Wall", "a map name with a misread letter snaps to the list")
+        check(mapReader.list.find("The Burnt Land !!!I")?.name == "The Burnt Land III"
+              && mapReader.list.find("The Burnt Land !!!")?.name == "The Burnt Land III",
+              "\"III\" read as \"!!!I\" is still III, not I (seen live)")
+        check(mapReader.list.find("The Burnt Land I")?.name == "The Burnt Land I", "a real \"I\" stays I")
+        let flicker = MainActor.assumeIsolated { () -> (Int64, String?) in
+            // Two misreads in a row of the map's name mustn't end the run and zero the numbers.
+            let tr = Tracker(defaults: scratchDefaults)
+            tr.keepAcrossMaps = false
+            let t0 = Date()
+            let three = MapList.Entry(name: "The Burnt Land III", key: "theburntlandiii", town: false)
+            let one = MapList.Entry(name: "The Burnt Land I", key: "theburntlandi", town: false)
+            @MainActor func exp(_ e: Int64, _ t: Double) { tr.update(ExpReading(level: 34, exp: e, pct: Double(e) * 100 / 155540), seen: "", now: t0.addingTimeInterval(t)) }
+            tr.updateMap(three); tr.updateMap(three); tr.updateMap(three)
+            exp(14000, 0); tr.toggle()
+            for i in 1...12 {
+                tr.updateMap(i == 5 || i == 6 ? one : three)
+                exp(14000 + Int64(i) * 20, Double(i) * 3)
+            }
+            return (tr.gained, tr.map?.name)
+        }
+        check(flicker.0 == 240 && flicker.1 == "The Burnt Land III",
+              "two misreads of the map's name in a row don't restart the numbers (\(flicker.0), \(flicker.1 ?? "nil"))")
+        let bogus = MainActor.assumeIsolated { () -> (Int64, Int64) in
+            // A misread that fits the table exactly at a high level (0.02% of level 98's 4.5 billion) once,
+            // then twice in a row: neither is EXP gained (seen live: a run logged 4,197,294,478 EXP at level 33).
+            let tr = Tracker(defaults: scratchDefaults)
+            let t0 = Date()
+            let bad = ExpReading(level: 98, exp: 928_229, pct: 0.02)
+            @MainActor func exp(_ e: Int64, _ t: Double) { tr.update(ExpReading(level: 33, exp: e, pct: Double(e) * 100 / 138666), seen: "", now: t0.addingTimeInterval(t)) }
+            exp(60000, 0); tr.toggle()
+            exp(60100, 1)
+            tr.update(bad, seen: "", now: t0.addingTimeInterval(2))
+            exp(60200, 3)
+            tr.update(bad, seen: "", now: t0.addingTimeInterval(4)); tr.update(bad, seen: "", now: t0.addingTimeInterval(5))
+            exp(60300, 6); exp(60400, 7)
+            let afterMisreads = tr.gained
+            // Another character (read the same way 3 times): the new starting point, nothing gained.
+            for i in 0..<3 { tr.update(ExpReading(level: 50, exp: 300_000, pct: 42.27), seen: "", now: t0.addingTimeInterval(8 + Double(i))) }
+            tr.update(ExpReading(level: 50, exp: 300_500, pct: 42.34), seen: "", now: t0.addingTimeInterval(11))
+            return (afterMisreads, tr.gained - afterMisreads)
+        }
+        check(bogus.0 == 400, "a misread at a far higher level isn't counted, even twice in a row (\(bogus.0), expected 400)")
+        check(bogus.1 == 500, "another character's EXP becomes the new starting point (\(bogus.1), expected 500)")
         check(mapReader.list.find("Perion")?.town == true && mapReader.list.find("Hidden Street") == nil, "towns are known; street names aren't maps")
         check(ExpReader.job(in: "A ssassin") == "Assassin" && ExpReader.job(in: "Wispr") == nil, "job read from the status bar")
         check(noise == 200, "a misread digit that flips back isn't counted as EXP lost (\(noise), expected 200)")
@@ -209,8 +252,8 @@ enum SelfTest {
             } else {
                 check(res.reading != nil, "\(name): \(got) [\(ms) ms]")
             }
-            if name.hasPrefix("lv33_assassin") || name.hasPrefix("play_") {
-                let want = name.hasPrefix("lv33_assassin") ? "Perion Street Corner" : "Over the Wall"
+            if name.hasPrefix("lv33_assassin") || name.hasPrefix("play_") || name.hasPrefix("burnt3_") {
+                let want = name.hasPrefix("lv33_assassin") ? "Perion Street Corner" : name.hasPrefix("burnt3_") ? "The Burnt Land III" : "Over the Wall"
                 let got = MapReader(listURL: resourceURL("maps", "txt")).read(img, titleBar: 56, every: 0)?.name
                 check(got == want, "\(name): map \(got ?? "nil")")
             }
