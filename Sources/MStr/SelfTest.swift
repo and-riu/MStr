@@ -227,6 +227,41 @@ enum SelfTest {
         check(GameCapture.pick([tab, wine]) == 1, "the game under another Wine wrapper is still found by its title")
         check(GameCapture.pick([launcher]) == nil, "the launcher isn't the game")
 
+        print("Log sorting")
+        let day = Date(timeIntervalSince1970: 1_796_000_000)
+        func run(_ map: String, minutesIn: Double, exp: Int64, mesos: Int64?, level: Int?, job: String?,
+                 potions: [String: Int] = [:], cost: Int64 = 0) -> Run {
+            Run(id: UUID(), started: day.addingTimeInterval(minutesIn * 60), ended: day.addingTimeInterval(minutesIn * 60 + 600),
+                map: map, level: level, job: job, seconds: 600, exp: exp, mesos: mesos,
+                potionCost: cost, potions: potions)
+        }
+        let sample = [
+            run("Ant Tunnel 10", minutesIn: 0, exp: 9000, mesos: 500, level: 31, job: "Fighter", potions: ["Meat": 4], cost: 320),
+            run("Ant Tunnel 2", minutesIn: 30, exp: 3000, mesos: nil, level: nil, job: nil),
+            run("ant Tunnel 3", minutesIn: 60, exp: 6000, mesos: 1200, level: 33, job: "Assassin"),
+        ]
+        func names(_ rs: [Run]) -> String { rs.map { $0.map.suffix(2).trimmingCharacters(in: .whitespaces) }.joined(separator: " ") }
+        var up = RunSort.expPerHour; up.order = .forward
+        var mesosUp = RunSort.mesosPerHour; mesosUp.order = .forward
+        check(names(RunSort.sorted(sample, by: [RunSort.when])) == "3 2 10", "runs: newest first by default")
+        check(names(RunSort.sorted(sample, by: [RunSort.expPerHour])) == "10 3 2", "a number column's first click: high to low")
+        check(names(RunSort.sorted(sample, by: [up])) == "2 3 10", "its second click: low to high")
+        check(names(RunSort.sorted(sample, by: [RunSort.mesosPerHour])) == "3 10 2"
+              && names(RunSort.sorted(sample, by: [mesosUp])) == "10 3 2", "a run with no mesos (—) goes last both ways")
+        check(names(RunSort.sorted(sample, by: [RunSort.map])) == "2 3 10", "names: A to Z first, numbers in order, case ignored")
+        check(names(RunSort.sorted(sample, by: [RunSort.level])) == "3 10 2" && names(RunSort.sorted(sample, by: [RunSort.job])) == "3 10 2",
+              "level high to low and job A to Z, the unread one last")
+        check(names(RunSort.sorted(sample, by: [RunSort.potions])) == "10 3 2", "potions sort by their cost, runs without any last (newest first among them)")
+        check(names(RunSort.sorted(sample, by: [RunSort.party])) == "3 2 10", "a tie (no party read in any run) falls back to newest first")
+        let maps = MainActor.assumeIsolated {
+            RunLog.summaries(sample + [run("Ant Tunnel 2", minutesIn: 90, exp: 12000, mesos: nil, level: 35, job: nil)])
+        }
+        func mapNames(_ ms: [RunLog.MapSummary]) -> String { ms.map { $0.map.suffix(2).trimmingCharacters(in: .whitespaces) }.joined(separator: " ") }
+        check(mapNames(MapSort.sorted(maps, by: [MapSort.expPerHour])) == "10 2 3", "by map: EXP/hr high to low by default")
+        check(mapNames(MapSort.sorted(maps, by: [MapSort.runs])) == "2 10 3", "by map: runs high to low, ties by EXP/hr")
+        check(mapNames(MapSort.sorted(maps, by: [MapSort.level])) == "2 3 10", "by map: Lv by the highest level reached there")
+        check(mapNames(MapSort.sorted(maps, by: [MapSort.best])) == "2 10 3", "by map: best run high to low")
+
         if !images.isEmpty { print("Screenshots") }
         let reader = ExpReader()
         let potionReader = PotionReader(tableURL: potionTableURL)

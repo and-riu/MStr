@@ -75,9 +75,12 @@ final class RunLog: ObservableObject {
         let mesosPerHour: Double?
         let netPerHour: Double?
         let levels: String
+        let topLevel: Int?
     }
 
-    var byMap: [MapSummary] {
+    var byMap: [MapSummary] { Self.summaries(runs) }
+
+    static func summaries(_ runs: [Run]) -> [MapSummary] {
         Dictionary(grouping: runs, by: { MapKey(map: $0.map, party: $0.party) }).map { key, rs in
             let secs = rs.reduce(0) { $0 + $1.seconds }
             let exp = rs.reduce(Int64(0)) { $0 + $1.exp }
@@ -92,7 +95,7 @@ final class RunLog: ObservableObject {
                               bestExpPerHour: rs.map(\.expPerHour).max() ?? 0,
                               mesosPerHour: mSecs > 0 ? Double(mesos) / mSecs * 3600 : nil,
                               netPerHour: mSecs > 0 ? Double(mesos - cost) / mSecs * 3600 : nil,
-                              levels: levels)
+                              levels: levels, topLevel: lv.max())
         }.sorted { $0.expPerHour > $1.expPerHour }
     }
 

@@ -9,6 +9,7 @@ A native macOS EXP tracker for **MapleStory Classic World**, in a small panel th
   (it pauses itself after 15 s without EXP)
 - mesos/hr and net mesos/hr (the inventory is read while it's open), potions used and what they cost
 - the map, read from the minimap, and a log of every run: by map and party size, or run by run
+  (click a column's title to sort by it, highest first; again for lowest first)
 - party size from the party list (by the shape of the members' HP bars, never their names)
 - hotkeys: ⌥1 Start/Pause, ⌥2 Reset, ⌥3 Details
 
